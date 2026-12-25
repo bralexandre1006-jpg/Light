@@ -123,8 +123,8 @@ fun Lamps(ui: UiState, glows: List<Glow>, actions: RemoteActions, onEdit: (Strin
                 lamps.indices.forEach { i ->
                     val g = glows[i]
                     drawGlow(
-                        g.tint, 0.62f * g.power * (0.6f + 0.4f * nearness[i]), tops[i] + Offset(0f, heights[i] * 0.66f),
-                        bulb.toPx() * (1.10f + 0.85f * g.power),
+                        g.tint, 0.34f * g.power * (0.6f + 0.4f * nearness[i]), tops[i] + Offset(0f, heights[i] * 0.66f),
+                        bulb.toPx() * (1.05f + 0.65f * g.power),
                     )
                 }
                 if (lamps.size > 1) drawTrunk(Offset(camera ?: center.x, 0f), Offset(center.x, node.toPx()), linked, glows)
@@ -197,7 +197,7 @@ private fun DrawScope.drawCable(end: Offset, x: Float, hook: Float, nodeY: Float
     if (glow.power > 0f && linked > 0f) {
         val far = lerp(glow.tint, Color.White, 0.75f)
         drawIntoCanvas {
-            cableGlow.color = glow.tint.copy(alpha = 0.7f * linked.coerceIn(0f, 1f))
+            cableGlow.color = glow.tint.copy(alpha = 0.4f * linked.coerceIn(0f, 1f))
             cableGlow.strokeWidth = 4.dp.toPx()
             it.drawPath(cable, cableGlow)
         }

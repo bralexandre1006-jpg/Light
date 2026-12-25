@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import kotlin.random.Random
 
 /** Hauteur totale de l'ampoule, culot compris, et position du verre, en unités du dessin. */
@@ -55,9 +56,9 @@ fun DrawScope.drawOpal(tint: Color, power: Float, top: Offset, height: Float, de
         scale(unit, unit, Offset.Zero)
     }) {
         if (power > 0f) drawIntoCanvas { canvas ->
-            halo.color = tint.copy(alpha = 0.75f * power)
+            halo.color = tint.copy(alpha = 0.34f * power)
             canvas.drawPath(glassShape, halo)
-            bloom.color = lerp(tint, Color.White, 0.25f).copy(alpha = 0.9f * power)
+            bloom.color = tint.copy(alpha = 0.30f * power)
             canvas.drawPath(glassShape, bloom)
         }
         drawGlass(tint, power)
@@ -74,12 +75,15 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
         ),
     )
     if (power > 0f) {
-        val hot = lerp(tint, Color.White, 0.45f + 0.50f * power)
+        // Les teintes pâles sont densifiées plutôt que grisées : le verre n'éblouit pas mais paraît allumé.
+        val rich = Color(tint.red * tint.red, tint.green * tint.green, tint.blue * tint.blue)
+        val pale = tint.luminance()
+        val body = lerp(lerp(tint, rich, 0.75f * pale), Color.Black, 0.06f * pale + 0.18f * (1f - power.coerceAtMost(1f)))
         drawPath(
             glassShape,
             Brush.radialGradient(
-                0f to hot, 0.30f to lerp(tint, Color.White, 0.25f + 0.40f * power), 0.68f to tint,
-                1f to lerp(tint, Color.Black, 0.30f - 0.18f * power), center = Offset(0f, 50f), radius = 50f,
+                0f to lerp(body, Color.White, 0.36f), 0.38f to lerp(body, Color.White, 0.15f), 0.70f to body,
+                1f to lerp(lerp(body, rich, 0.4f), Color.Black, 0.24f), center = Offset(0f, 50f), radius = 50f,
             ),
             alpha = (power * 3f).coerceAtMost(1f),
         )
@@ -91,20 +95,20 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
             Offset(-40f, 0f), Size(80f, 24f),
         )
         drawIntoCanvas { canvas ->
-            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.55f else 0.20f)
+            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.36f else 0.20f)
             canvas.save()
             canvas.translate(-21f, 38f)
             canvas.rotate(28f)
             canvas.drawOval(-4.5f, -13f, 4.5f, 13f, sheen)
             canvas.restore()
-            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.28f else 0.09f)
+            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.16f else 0.09f)
             canvas.drawOval(6f, 78f, 26f, 85f, sheen)
         }
     }
     drawPath(
         glassShape,
         Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.34f + 0.2f * power)), 0f, 90f,
+            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.30f)), 0f, 90f,
         ),
         style = Stroke(0.7f),
     )

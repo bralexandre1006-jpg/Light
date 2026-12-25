@@ -200,7 +200,7 @@ private fun Modifier.litPanel(glows: List<Glow>): Modifier {
         .background(Color(0xFF121215))
         .drawBehind {
             glows.forEachIndexed { i, g ->
-                drawGlow(g.tint, 0.40f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -24.dp.toPx()), size.width * 0.58f)
+                drawGlow(g.tint, 0.28f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -24.dp.toPx()), size.width * 0.58f)
             }
         }
         .drawWithContent {
