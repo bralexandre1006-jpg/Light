@@ -1,6 +1,5 @@
 package fr.camarade.light.ui
 
-import android.graphics.BlurMaskFilter
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -33,13 +32,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.PaintingStyle
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.selected
@@ -120,13 +116,6 @@ fun Lamps(ui: UiState, glows: List<Glow>, actions: RemoteActions, onEdit: (Strin
                     val length = hang.toPx() - hook
                     Offset(x - sin(a) * length, hook + cos(a) * length)
                 }
-                lamps.indices.forEach { i ->
-                    val g = glows[i]
-                    drawGlow(
-                        g.tint, 0.34f * g.power * (0.6f + 0.4f * nearness[i]), tops[i] + Offset(0f, heights[i] * 0.66f),
-                        bulb.toPx() * (1.05f + 0.65f * g.power),
-                    )
-                }
                 if (lamps.size > 1) drawTrunk(Offset(camera ?: center.x, 0f), Offset(center.x, node.toPx()), linked, glows)
                 lamps.indices.forEach { i ->
                     drawCable(tops[i], cell.toPx() * (i + 0.5f), hook, node.toPx(), linked, glows[i])
@@ -172,14 +161,8 @@ private fun DrawScope.drawTrunk(from: Offset, to: Offset, linked: Float, glows: 
     drawLine(Color(0xFF2E2F35).copy(alpha = live), from, to, 3.5.dp.toPx())
     val power = glows.maxOf { it.power }
     if (power > 0f) {
-        drawGlow(Color.White, 0.16f * live, from, 46.dp.toPx())
         drawLine(Color.White.copy(alpha = 0.85f * live), from, to, 2.dp.toPx())
     }
-}
-
-private val cableGlow = Paint().apply {
-    style = PaintingStyle.Stroke
-    asFrameworkPaint().maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL)
 }
 
 private fun DrawScope.drawCable(end: Offset, x: Float, hook: Float, nodeY: Float, linked: Float, glow: Glow) {
@@ -196,11 +179,6 @@ private fun DrawScope.drawCable(end: Offset, x: Float, hook: Float, nodeY: Float
     drawPath(cable, Color.White.copy(alpha = 0.10f), style = Stroke(1.dp.toPx(), cap = StrokeCap.Round))
     if (glow.power > 0f && linked > 0f) {
         val far = lerp(glow.tint, Color.White, 0.75f)
-        drawIntoCanvas {
-            cableGlow.color = glow.tint.copy(alpha = 0.4f * linked.coerceIn(0f, 1f))
-            cableGlow.strokeWidth = 4.dp.toPx()
-            it.drawPath(cable, cableGlow)
-        }
         val live = linked.coerceIn(0f, 1f)
         drawPath(
             cable, Brush.linearGradient(listOf(far.copy(alpha = live), lerp(glow.tint, Color.White, 0.25f).copy(alpha = live)), start, end),

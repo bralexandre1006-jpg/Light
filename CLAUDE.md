@@ -8,7 +8,7 @@
 - Workflow GitHub Actions : à définir.
 - Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP, noms, ambiances). Sauvegarde Android désactivée.
 - Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
-- Design : plein écran sans défilement, dessiné derrière la caméra et la barre des gestes ; ampoules opalines suspendues (`Opal.kt`, `Lamps.kt`) sans texte, panneau avec disque, luminosité verticale, nuancier en gélules (`Shades`) et ambiances en petits paysages (`Scenery.kt`) ; logo en néon au lancement (`drawBulb`), police Inter. Pas de bouton Letterboxd.
+- Design : plein écran sans défilement, dessiné derrière la caméra et la barre des gestes ; ampoules suspendues en verre coloré mat, sans halo ni texte (`Opal.kt`, `Lamps.kt`), panneau avec disque, luminosité verticale, nuancier en gélules (`Shades`) et ambiances en petits paysages (`Scenery.kt`) ; logo en néon au lancement (`drawBulb`), police Inter. Pas de bouton Letterboxd.
 - Couleurs affichées via `shown()` (palette adoucie) ; l'ampoule reçoit toujours la teinte et la saturation exactes.
 - Une ambiance contient un réglage par ampoule, dans l'ordre de leurs numéros.
 - Gemini : passe par Smart Life relié à Google Home ; rien dans l'app (Android AppFunctions était en aperçu limité fin 2026).

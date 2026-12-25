@@ -43,8 +43,6 @@ private fun blurred(radius: Float) = Paint().apply {
     asFrameworkPaint().maskFilter = BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL)
 }
 
-private val halo = blurred(22f)
-private val bloom = blurred(7f)
 private val sheen = blurred(4f)
 
 /** Ampoule opaline suspendue : [top] est le point d'attache du câble, [degrees] son balancement. */
@@ -55,14 +53,8 @@ fun DrawScope.drawOpal(tint: Color, power: Float, top: Offset, height: Float, de
         translate(top.x, top.y + SOCKET * unit)
         scale(unit, unit, Offset.Zero)
     }) {
-        if (power > 0f) drawIntoCanvas { canvas ->
-            halo.color = tint.copy(alpha = 0.34f * power)
-            canvas.drawPath(glassShape, halo)
-            bloom.color = tint.copy(alpha = 0.30f * power)
-            canvas.drawPath(glassShape, bloom)
-        }
         drawGlass(tint, power)
-        drawSocket(tint, power)
+        drawSocket()
     }
 }
 
@@ -75,15 +67,15 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
         ),
     )
     if (power > 0f) {
-        // Les teintes pâles sont densifiées plutôt que grisées : le verre n'éblouit pas mais paraît allumé.
+        // Les teintes pâles sont densifiées plutôt que grisées : le verre reste coloré, sans aplat blanc.
         val rich = Color(tint.red * tint.red, tint.green * tint.green, tint.blue * tint.blue)
         val pale = tint.luminance()
         val body = lerp(lerp(tint, rich, 0.75f * pale), Color.Black, 0.06f * pale + 0.18f * (1f - power.coerceAtMost(1f)))
         drawPath(
             glassShape,
             Brush.radialGradient(
-                0f to lerp(body, Color.White, 0.36f), 0.38f to lerp(body, Color.White, 0.15f), 0.70f to body,
-                1f to lerp(lerp(body, rich, 0.4f), Color.Black, 0.24f), center = Offset(0f, 50f), radius = 50f,
+                0f to lerp(body, Color.White, 0.14f), 0.45f to body, 1f to lerp(lerp(body, rich, 0.4f), Color.Black, 0.42f),
+                center = Offset(-13f, 36f), radius = 66f,
             ),
             alpha = (power * 3f).coerceAtMost(1f),
         )
@@ -95,13 +87,13 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
             Offset(-40f, 0f), Size(80f, 24f),
         )
         drawIntoCanvas { canvas ->
-            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.36f else 0.20f)
+            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.30f else 0.20f)
             canvas.save()
             canvas.translate(-21f, 38f)
             canvas.rotate(28f)
             canvas.drawOval(-4.5f, -13f, 4.5f, 13f, sheen)
             canvas.restore()
-            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.16f else 0.09f)
+            sheen.color = Color.White.copy(alpha = if (power > 0f) 0.12f else 0.09f)
             canvas.drawOval(6f, 78f, 26f, 85f, sheen)
         }
     }
@@ -114,19 +106,14 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
     )
 }
 
-private fun DrawScope.drawSocket(tint: Color, power: Float) {
+private fun DrawScope.drawSocket() {
     val metal = Brush.horizontalGradient(
         0f to Color(0xFF0C0C0E), 0.22f to Color(0xFF5C5D65), 0.34f to Color(0xFF2B2C31),
         0.72f to Color(0xFF141518), 0.90f to Color(0xFF3A3B41), 1f to Color(0xFF0C0C0E), startX = -13f, endX = 13f,
     )
     drawRoundRect(metal, Offset(-4f, -SOCKET), Size(8f, 8f), CornerRadius(3f))
     drawRoundRect(metal, Offset(-12f, -27f), Size(24f, 26f), CornerRadius(5f))
-    if (power > 0f) drawRect(
-        Brush.verticalGradient(listOf(Color.Transparent, tint.copy(alpha = 0.42f * power)), -18f, -3f),
-        Offset(-12f, -18f), Size(24f, 15f),
-    )
     drawRoundRect(metal, Offset(-13.500f, -4f), Size(27f, 6f), CornerRadius(2.500f))
-    if (power > 0f) drawRoundRect(tint.copy(alpha = 0.50f * power), Offset(-13.500f, -4f), Size(27f, 6f), CornerRadius(2.500f))
 }
 
 /** Perle de lumière : la même matière que les ampoules, en petit. */

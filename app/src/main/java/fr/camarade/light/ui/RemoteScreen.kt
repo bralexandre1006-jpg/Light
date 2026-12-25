@@ -200,7 +200,7 @@ private fun Modifier.litPanel(glows: List<Glow>): Modifier {
         .background(Color(0xFF121215))
         .drawBehind {
             glows.forEachIndexed { i, g ->
-                drawGlow(g.tint, 0.28f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -24.dp.toPx()), size.width * 0.58f)
+                drawGlow(g.tint, 0.10f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -24.dp.toPx()), size.width * 0.58f)
             }
         }
         .drawWithContent {
@@ -213,7 +213,7 @@ private fun Modifier.litPanel(glows: List<Glow>): Modifier {
                 val at = Offset(size.width * (i + 0.5f) / glows.size, 0f)
                 drawPath(
                     edge,
-                    Brush.radialGradient(listOf(lerp(g.tint, Color.White, 0.55f).copy(alpha = g.power), Color.Transparent), at, size.width * 0.30f),
+                    Brush.radialGradient(listOf(lerp(g.tint, Color.White, 0.55f).copy(alpha = 0.45f * g.power), Color.Transparent), at, size.width * 0.30f),
                     style = Stroke(3.dp.toPx()),
                 )
             }
