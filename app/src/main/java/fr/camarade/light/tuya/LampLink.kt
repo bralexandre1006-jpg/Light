@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class Endpoint(val ip: String, val version: String, val port: Int = 6668)
 
@@ -28,7 +29,9 @@ class LampLink(
     private val endpoint: StateFlow<Endpoint?>,
     private val newSocket: () -> Socket,
     private val onLink: (Link) -> Unit,
-    private val onDps: (JSONObject) -> Unit,
+    /** Renvoie faux tant que l'état reçu ne suffit pas à piloter l'ampoule. */
+    private val onDps: (JSONObject) -> Boolean,
+    private val askEveryMs: Long = 2_000,
 ) {
     private val pending = LinkedHashMap<String, Any>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -67,7 +70,16 @@ class LampLink(
             }
             synchronized(pending) { pending.clear() }
             session.open(target.ip, target.port)
-            session.query()
+            val answered = AtomicBoolean(false)
+            // L'ampoule peut ignorer une demande tout en gardant la connexion ouverte.
+            launch {
+                repeat(MAX_ASKS) {
+                    if (answered.get()) return@launch
+                    session.query()
+                    delay(askEveryMs)
+                }
+                if (!answered.get()) throw IOException("aucun état reçu")
+            }
             launch {
                 while (isActive) {
                     delay(10_000)
@@ -93,10 +105,12 @@ class LampLink(
             }
             while (isActive) {
                 val dps = session.readDps() ?: continue
-                onReady()
                 onLink(Link.Connected)
                 // Les échos d'une commande en cours feraient sauter le curseur sous le doigt.
-                if (settled()) onDps(dps)
+                if (settled() && onDps(dps)) {
+                    answered.set(true)
+                    onReady()
+                }
             }
         }
     }
@@ -105,6 +119,7 @@ class LampLink(
 
     private companion object {
         val RETRY_MS = longArrayOf(1_000, 2_000, 5_000, 10_000)
+        const val MAX_ASKS = 4
         const val COMMAND_GAP_MS = 120L
         const val SETTLE_NS = 1_500_000_000L
     }

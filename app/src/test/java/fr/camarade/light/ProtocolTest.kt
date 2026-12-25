@@ -2,14 +2,18 @@ package fr.camarade.light
 
 import fr.camarade.light.tuya.BadKeyException
 import fr.camarade.light.tuya.Cloud
+import fr.camarade.light.tuya.Cmd
 import fr.camarade.light.tuya.Credentials
+import fr.camarade.light.tuya.Crypto
 import fr.camarade.light.tuya.Discovery
 import fr.camarade.light.tuya.Endpoint
+import fr.camarade.light.tuya.Frames
 import fr.camarade.light.tuya.LampLink
 import fr.camarade.light.tuya.Link
 import fr.camarade.light.tuya.Region
 import fr.camarade.light.tuya.Session
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -24,8 +28,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.DataInputStream
+import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = android.app.Application::class)
@@ -49,6 +57,45 @@ class ProtocolTest {
             withTimeout(6_000) { while (received.last().optString("24") != "001d03e803e8") delay(20) }
             assertEquals(setOf(Link.Connected), links.toSet())
             withTimeout(3_000) { job.cancel(); job.join() }
+        }
+    }
+
+    /** Ampoule 3.3 qui garde la connexion ouverte mais n'envoie son état qu'à partir de la demande n° [from]. */
+    private fun shyBulb(from: Int, check: suspend (Endpoint, asks: AtomicInteger, connections: AtomicInteger) -> Unit) {
+        val asks = AtomicInteger()
+        val connections = AtomicInteger()
+        ServerSocket(0).use { server ->
+            thread(isDaemon = true) {
+                while (true) runCatching {
+                    server.accept().use { socket ->
+                        connections.incrementAndGet()
+                        val input = DataInputStream(socket.getInputStream())
+                        while (true) {
+                            val cmd = Frames.read(input, null).cmd
+                            if (cmd != Cmd.QUERY || asks.incrementAndGet() < from) continue
+                            val state = Crypto.ecbEncrypt(key.toByteArray(), """{"dps":{"20":true,"22":505}}""".toByteArray())
+                            socket.getOutputStream().write(Frames.pack55aa(1, cmd, state, null))
+                        }
+                    }
+                }.onFailure { if (server.isClosed) return@thread }
+            }
+            runBlocking { check(Endpoint("127.0.0.1", "3.3", server.localPort), asks, connections) }
+        }
+    }
+
+    @Test
+    fun `redemande son etat a une ampoule muette`() = listOf(3 to 1, 6 to 2).forEach { (from, expected) ->
+        shyBulb(from) { endpoint, asks, connections ->
+            val received = CopyOnWriteArrayList<JSONObject>()
+            val link = LampLink("bulb", key, MutableStateFlow(endpoint), ::Socket, {}, received::add, askEveryMs = 150)
+            coroutineScope {
+                val job = launch(Dispatchers.IO) { link.run() }
+                withTimeout(5_000) { while (received.isEmpty()) delay(20) }
+                delay(500)
+                assertEquals(from, asks.get())
+                assertEquals(expected, connections.get())
+                job.cancel()
+            }
         }
     }
 

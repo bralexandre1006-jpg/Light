@@ -144,6 +144,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
                             val schema = it.schema ?: Schema.detect(dps) ?: return@edit it
                             it.copy(schema = schema, state = schema.decode(it.state, dps, full = it.schema == null))
                         }
+                        _ui.value.lamps.any { it.id == lamp.id && it.schema != null }
                     },
                 )
                 links[lamp.id] = link
