@@ -15,9 +15,20 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class SavedLamp(val id: String, val name: String, val localKey: String, val endpoint: Endpoint? = null)
+data class SavedLamp(
+    val id: String,
+    val name: String,
+    val localKey: String,
+    val endpoint: Endpoint? = null,
+    val renamed: Boolean = false,
+)
 
-data class Saved(val credentials: Credentials? = null, val lamps: List<SavedLamp> = emptyList())
+data class Saved(
+    val credentials: Credentials? = null,
+    val lamps: List<SavedLamp> = emptyList(),
+    val scenes: List<Scene> = Scene.defaults,
+    val linked: Boolean = true,
+)
 
 /** Clés et identifiants, chiffrés par une clé du Keystore Android qui ne quitte pas le téléphone. */
 class Store(context: Context) {
@@ -60,7 +71,10 @@ class Store(context: Context) {
             put("lamps", JSONArray(saved.lamps.map { lamp ->
                 JSONObject().put("id", lamp.id).put("name", lamp.name).put("key", lamp.localKey)
                     .putOpt("ip", lamp.endpoint?.ip).putOpt("version", lamp.endpoint?.version)
+                    .put("renamed", lamp.renamed)
             }))
+            put("scenes", JSONArray(saved.scenes.map { it.encode() }))
+            put("linked", saved.linked)
         }
 
         fun decode(json: JSONObject): Saved {
@@ -74,8 +88,12 @@ class Store(context: Context) {
                     SavedLamp(
                         lamp.getString("id"), lamp.getString("name"), lamp.getString("key"),
                         if (lamp.has("ip")) Endpoint(lamp.getString("ip"), lamp.getString("version")) else null,
+                        lamp.optBoolean("renamed"),
                     )
                 },
+                scenes = json.optJSONArray("scenes")?.let { a -> List(a.length()) { Scene.decode(a.getJSONObject(it)) } }
+                    ?: Scene.defaults,
+                linked = json.optBoolean("linked", true),
             )
         }
     }

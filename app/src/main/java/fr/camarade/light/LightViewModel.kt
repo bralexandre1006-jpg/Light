@@ -22,10 +22,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
+import java.util.UUID
 
 data class Lamp(
     val id: String,
@@ -44,7 +47,15 @@ data class UiState(
     val onWifi: Boolean = true,
     val syncing: Boolean = false,
     val syncError: String? = null,
-)
+    val scenes: List<Scene> = emptyList(),
+    val activeScene: String? = null,
+    val linked: Boolean = true,
+    val selected: String? = null,
+) {
+    /** Les ampoules que les commandes pilotent : toutes si elles sont reliées, sinon celle choisie. */
+    val targets: List<Lamp>
+        get() = if (linked) lamps else listOfNotNull(lamps.find { it.id == selected } ?: lamps.firstOrNull())
+}
 
 class LightViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -55,9 +66,11 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<UiState> = _ui
 
     private var saved = Saved()
+    private val saving = Mutex()
     private val endpoints = HashMap<String, MutableStateFlow<Endpoint?>>()
     private val links = HashMap<String, LampLink>()
     private var session: Job? = null
+    private var blinking: Job? = null
     private var visible = false
 
     @Volatile
@@ -106,6 +119,8 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
         ui.copy(
             loading = false,
             credentials = saved.credentials,
+            scenes = saved.scenes,
+            linked = saved.linked,
             lamps = saved.lamps.map { s -> ui.lamps.find { it.id == s.id }?.copy(name = s.name) ?: Lamp(s.id, s.name) },
         )
     }
@@ -155,11 +170,17 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun remember(id: String, endpoint: Endpoint) {
         val lamp = saved.lamps.find { it.id == id } ?: return
         endpoints[id]?.value = endpoint
-        if (lamp.endpoint == endpoint) return
-        saved = saved.copy(lamps = saved.lamps.map { if (it.id == id) it.copy(endpoint = endpoint) else it })
-        val snapshot = saved
-        withContext(Dispatchers.IO) { store.save(snapshot) }
+        if (lamp.endpoint != endpoint) editSaved(id) { it.copy(endpoint = endpoint) }
     }
+
+    private suspend fun persist(next: Saved) {
+        saved = next
+        showSaved()
+        saving.withLock { withContext(Dispatchers.IO) { store.save(saved) } }
+    }
+
+    private suspend fun editSaved(id: String, change: (SavedLamp) -> SavedLamp) =
+        persist(saved.copy(lamps = saved.lamps.map { if (it.id == id) change(it) else it }))
 
     private fun localAddress(): Discovery.LocalAddress? {
         val link = connectivity.getLinkProperties(network ?: return null) ?: return null
@@ -174,13 +195,67 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private fun edit(id: String, change: (Lamp) -> Lamp) =
         _ui.update { ui -> ui.copy(lamps = ui.lamps.map { if (it.id == id) change(it) else it }) }
 
-    /** Applique un réglage aux ampoules joignables parmi [ids], affiché sans attendre leur réponse. */
-    fun change(ids: Collection<String>, transform: (LampState) -> LampState) {
-        _ui.value.lamps.filter { it.id in ids && it.ready }.forEach { lamp ->
-            val next = transform(lamp.state)
-            links[lamp.id]?.set(lamp.schema!!.changes(lamp.state, next))
-            edit(lamp.id) { it.copy(state = next) }
+    /** Applique un réglage aux ampoules pilotées, affiché sans attendre leur réponse. */
+    fun change(transform: (LampState) -> LampState) {
+        _ui.update { it.copy(activeScene = null) }
+        _ui.value.targets.forEach { apply(it, transform(it.state)) }
+    }
+
+    private fun apply(lamp: Lamp, next: LampState) {
+        if (!lamp.ready) return
+        links[lamp.id]?.set(lamp.schema!!.changes(lamp.state, next))
+        edit(lamp.id) { it.copy(state = next) }
+    }
+
+    fun play(scene: Scene) {
+        _ui.value.lamps.forEachIndexed { i, lamp -> apply(lamp, scene.lookFor(i).applyTo(lamp.state)) }
+        _ui.update { it.copy(activeScene = scene.id) }
+    }
+
+    /** Crée une ambiance avec les couleurs actuelles, ou remplace celles de [id]. */
+    fun saveScene(id: String?, name: String, recapture: Boolean) {
+        val looks = _ui.value.lamps.map { Look(it.state) }
+        val scene = saved.scenes.find { it.id == id }
+        val next = when {
+            scene == null -> Scene(UUID.randomUUID().toString(), name, looks)
+            recapture -> scene.copy(name = name, looks = looks)
+            else -> scene.copy(name = name)
         }
+        val scenes = if (scene == null) saved.scenes + next else saved.scenes.map { if (it.id == id) next else it }
+        viewModelScope.launch { persist(saved.copy(scenes = scenes)) }
+        if (scene == null || recapture) _ui.update { it.copy(activeScene = next.id) }
+    }
+
+    fun deleteScene(id: String) {
+        viewModelScope.launch { persist(saved.copy(scenes = saved.scenes.filter { it.id != id })) }
+    }
+
+    fun link(linked: Boolean, selected: String? = _ui.value.selected) {
+        _ui.update { it.copy(selected = selected) }
+        if (saved.linked != linked) viewModelScope.launch { persist(saved.copy(linked = linked)) }
+    }
+
+    fun rename(id: String, name: String) {
+        viewModelScope.launch { editSaved(id) { it.copy(name = name, renamed = true) } }
+    }
+
+    /** Fait clignoter l'ampoule pour la repérer, puis lui rend son état. */
+    fun identify(id: String) {
+        if (blinking?.isActive == true) return
+        val lamp = _ui.value.lamps.find { it.id == id && it.ready } ?: return
+        blinking = viewModelScope.launch {
+            val before = lamp.state.on
+            repeat(3) {
+                setPower(id, !before)
+                delay(600)
+                setPower(id, before)
+                delay(600)
+            }
+        }
+    }
+
+    private fun setPower(id: String, on: Boolean) {
+        _ui.value.lamps.find { it.id == id }?.let { apply(it, it.state.copy(on = on)) }
     }
 
     fun sync(credentials: Credentials, onDone: () -> Unit) {
@@ -188,14 +263,17 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(syncing = true, syncError = null) }
         viewModelScope.launch {
             try {
+                // L'ordre connu est gardé : les numéros et les ambiances en dépendent.
+                val order = saved.lamps.map { it.id }
                 val found = Cloud(credentials).lamps()
-                saved = Saved(
-                    credentials,
-                    found.map { c -> SavedLamp(c.id, c.name, c.localKey, saved.lamps.find { it.id == c.id }?.endpoint) },
-                )
-                val snapshot = saved
-                withContext(Dispatchers.IO) { store.save(snapshot) }
-                showSaved()
+                    .sortedBy { c -> order.indexOf(c.id).let { if (it < 0) order.size else it } }
+                persist(saved.copy(credentials = credentials, lamps = found.map { c ->
+                    val known = saved.lamps.find { it.id == c.id }
+                    SavedLamp(
+                        c.id, if (known?.renamed == true) known.name else c.name, c.localKey,
+                        known?.endpoint, known?.renamed == true,
+                    )
+                }))
                 if (visible) connect()
                 onDone()
             } catch (e: CloudException) {

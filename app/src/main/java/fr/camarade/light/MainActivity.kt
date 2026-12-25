@@ -7,23 +7,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.Crossfade
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import fr.camarade.light.ui.ControlScreen
-import fr.camarade.light.ui.HomeScreen
 import fr.camarade.light.ui.LightTheme
+import fr.camarade.light.ui.RemoteActions
+import fr.camarade.light.ui.RemoteScreen
 import fr.camarade.light.ui.SetupScreen
-
-private const val ALL = "*"
-private const val SETUP = "setup"
+import fr.camarade.light.ui.Splash
 
 class MainActivity : ComponentActivity() {
     private val model: LightViewModel by viewModels()
@@ -38,41 +34,38 @@ class MainActivity : ComponentActivity() {
                     model.onVisible()
                     onStopOrDispose { model.onHidden() }
                 }
-                var open by rememberSaveable { mutableStateOf<String?>(null) }
-                val target = when {
-                    ui.loading -> null
-                    ui.lamps.isEmpty() -> SETUP
-                    else -> open
+                var settings by rememberSaveable { mutableStateOf(false) }
+                var splash by rememberSaveable { mutableStateOf(true) }
+                val actions = remember {
+                    RemoteActions(
+                        change = model::change,
+                        link = model::link,
+                        play = model::play,
+                        saveScene = model::saveScene,
+                        deleteScene = model::deleteScene,
+                        rename = model::rename,
+                        identify = model::identify,
+                        settings = { settings = true },
+                    )
                 }
-                BackHandler(enabled = open != null && ui.lamps.isNotEmpty()) { open = null }
+                BackHandler(enabled = settings && ui.lamps.isNotEmpty()) { settings = false }
 
-                AnimatedContent(target, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "écran") { screen ->
-                    when (screen) {
-                        null -> HomeScreen(
-                            ui = ui,
-                            onOpen = { open = it.id },
-                            onOpenAll = { open = ALL },
-                            onSettings = { open = SETUP },
-                            onPower = { ids, on -> model.change(ids) { it.copy(on = on) } },
-                        )
-                        SETUP -> SetupScreen(
-                            credentials = ui.credentials,
-                            syncing = ui.syncing,
-                            error = ui.syncError,
-                            onBack = if (ui.lamps.isNotEmpty()) ({ open = null }) else null,
-                            onSync = { model.sync(it) { open = null } },
-                        )
-                        else -> {
-                            val lamps = if (screen == ALL) ui.lamps else ui.lamps.filter { it.id == screen }
-                            ControlScreen(
-                                title = if (screen == ALL) "Toutes" else lamps.firstOrNull()?.name.orEmpty(),
-                                lamps = lamps,
-                                onBack = { open = null },
-                                onChange = { change -> model.change(lamps.map { it.id }, change) },
+                if (!ui.loading) {
+                    Crossfade(settings || ui.lamps.isEmpty(), label = "écran") { setup ->
+                        if (setup) {
+                            SetupScreen(
+                                credentials = ui.credentials,
+                                syncing = ui.syncing,
+                                error = ui.syncError,
+                                onBack = if (ui.lamps.isNotEmpty()) ({ settings = false }) else null,
+                                onSync = { model.sync(it) { settings = false } },
                             )
+                        } else {
+                            RemoteScreen(ui, actions)
                         }
                     }
                 }
+                if (splash) Splash { splash = false }
             }
         }
     }

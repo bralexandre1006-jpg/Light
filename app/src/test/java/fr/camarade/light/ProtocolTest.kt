@@ -110,8 +110,26 @@ class ProtocolTest {
     fun `conserve les donnees enregistrees`() {
         val saved = Saved(
             Credentials("a", "b", Region.WesternEurope),
-            listOf(SavedLamp("1", "Salon", "k<&'\"", Endpoint("10.0.0.2", "3.5")), SavedLamp("2", "Bureau", "k")),
+            listOf(SavedLamp("1", "Salon", "k<&'\"", Endpoint("10.0.0.2", "3.5")), SavedLamp("2", "Bureau", "k", renamed = true)),
+            Scene.defaults.take(2), linked = false,
         )
         assertEquals(saved, Store.decode(JSONObject(Store.encode(saved).toString())))
+    }
+
+    @Test
+    fun `relit les donnees de la version 0_1`() {
+        val old = Store.decode(JSONObject("""{"lamps":[{"id":"1","name":"Salon","key":"k"}]}"""))
+        assertEquals(Saved(null, listOf(SavedLamp("1", "Salon", "k"))), old)
+        assertEquals(Scene.defaults, old.scenes)
+    }
+
+    @Test
+    fun `une ambiance donne sa couleur a chaque ampoule`() {
+        val ocean = Scene.defaults.first { it.id == "ocean" }
+        val start = LampState(on = false)
+        assertEquals("00e103e801f4", Schema.Modern.changes(start, ocean.lookFor(0).applyTo(start))["24"])
+        assertEquals("00b203e801f4", Schema.Modern.changes(start, ocean.lookFor(1).applyTo(start))["24"])
+        val reading = Scene.defaults.first { it.id == "lecture" }
+        assertEquals(reading.lookFor(0), reading.lookFor(1))
     }
 }

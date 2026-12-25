@@ -6,8 +6,10 @@
 - Version : `versionCode` +1 à chaque APK distribué, `versionName` en semver.
 - Signature : `preview` = clé debug de la machine. Distribution : à définir (variables `LIGHT_KEYSTORE`, `LIGHT_KEYSTORE_PASSWORD`, `LIGHT_KEY_ALIAS`, `LIGHT_KEY_PASSWORD`).
 - Workflow GitHub Actions : à définir.
-- Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP). Sauvegarde Android désactivée.
+- Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP, noms, ambiances). Sauvegarde Android désactivée.
 - Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
+- Design : même langage que l'app télécommande `Remote-TitanOS` (relief mat `matte`, creux à points `well`, bouton lumineux `glowing`), police Inter. Pas de bouton Letterboxd.
+- Une ambiance contient un réglage par ampoule, dans l'ordre de leurs numéros.
 
 ## Vérifier
 

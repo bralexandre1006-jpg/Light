@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -76,14 +75,15 @@ fun SetupScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .beam({ WarmWhite }, { 0.32f }, source = 14f)
+            .background(Backdrop)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) {
-            if (onBack != null) IconBox("Retour", onBack, background = Room.copy(alpha = 0.55f)) { drawBack(Ink) }
+            if (onBack != null) Puck("Retour", onBack, 48.dp) { Glyph(Icons.Back) }
+            else Logo(Ink, lit = true, Modifier.padding(top = 12.dp).size(64.dp))
         }
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
             Text(
@@ -97,7 +97,7 @@ fun SetupScreen(
             )
             STEPS.forEachIndexed { i, step ->
                 Row(Modifier.padding(bottom = 12.dp)) {
-                    Text("${i + 1}", Modifier.width(24.dp), color = WarmWhite, style = MaterialTheme.typography.labelLarge)
+                    Text("${i + 1}", Modifier.width(24.dp), color = Muted, style = MaterialTheme.typography.labelLarge)
                     Text(step, style = MaterialTheme.typography.bodyLarge)
                 }
             }
@@ -124,7 +124,7 @@ fun SetupScreen(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (picked) Ink else Color.White.copy(alpha = 0.07f))
+                            .background(if (picked) Ink else Matte)
                             .clickable(!syncing, role = Role.RadioButton) { region = r }
                             .semantics { selected = picked }
                             .heightIn(min = 48.dp)
@@ -140,8 +140,8 @@ fun SetupScreen(
                 onClick = { onSync(Credentials(accessId, secret, region)) },
                 modifier = Modifier.padding(top = 20.dp, bottom = 24.dp).fillMaxWidth().height(56.dp),
                 enabled = !syncing && accessId.isNotBlank() && secret.isNotBlank(),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(disabledContainerColor = Wall, disabledContentColor = Muted),
+                shape = RoundedCornerShape(28.dp),
+                colors = ButtonDefaults.buttonColors(disabledContainerColor = Matte, disabledContentColor = Muted),
             ) {
                 if (syncing) {
                     CircularProgressIndicator(Modifier.size(20.dp), color = Muted, strokeWidth = 2.dp)
