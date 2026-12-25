@@ -1,6 +1,8 @@
 package fr.camarade.light
 
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -27,6 +29,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
+        // L'app se dessine derrière la caméra et la barre des gestes, sans voile du système.
+        window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        }
         setContent {
             LightTheme {
                 val ui by model.ui.collectAsStateWithLifecycle()

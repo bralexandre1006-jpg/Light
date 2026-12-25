@@ -5,28 +5,32 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,8 +63,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,7 +140,7 @@ fun Puck(
 fun inkOn(tint: Color) = if (tint.luminance() > 0.36f) Room else Color.White
 
 @Composable
-private fun Modifier.touch(enabled: Boolean, onPosition: Density.(Offset, Size) -> Unit): Modifier {
+private fun Modifier.touch(enabled: Boolean, onHold: (Boolean) -> Unit = {}, onPosition: Density.(Offset, Size) -> Unit): Modifier {
     val latest by rememberUpdatedState(onPosition)
     return pointerInput(enabled) {
         if (!enabled) return@pointerInput
@@ -146,16 +148,21 @@ private fun Modifier.touch(enabled: Boolean, onPosition: Density.(Offset, Size) 
             val area = Size(size.width.toFloat(), size.height.toFloat())
             val down = awaitFirstDown()
             down.consume()
-            latest(this@pointerInput, down.position, area)
-            drag(down.id) {
-                it.consume()
-                latest(this@pointerInput, it.position, area)
+            onHold(true)
+            try {
+                latest(this@pointerInput, down.position, area)
+                drag(down.id) {
+                    it.consume()
+                    latest(this@pointerInput, it.position, area)
+                }
+            } finally {
+                onHold(false)
             }
         }
     }
 }
 
-class DiscMark(val label: String, val hue: Float, val saturation: Float, val tint: Color, val active: Boolean)
+class DiscMark(val hue: Float, val saturation: Float, val tint: Color, val active: Boolean)
 
 private val shadow = Paint().apply {
     color = Color.Black.copy(alpha = 0.45f)
@@ -177,8 +184,6 @@ private val WHEEL = List(73) { i ->
 /** Disque des couleurs : la teinte tourne, le centre est pâle. */
 @Composable
 fun ColourDisc(marks: List<DiscMark>, enabled: Boolean, onPick: (hue: Float, saturation: Float) -> Unit, modifier: Modifier = Modifier) {
-    val text = rememberTextMeasurer()
-    val style = MaterialTheme.typography.titleMedium
     Canvas(
         modifier
             .semantics {
@@ -208,9 +213,7 @@ fun ColourDisc(marks: List<DiscMark>, enabled: Boolean, onPick: (hue: Float, sat
         marks.sortedBy { it.active }.forEach { m ->
             val angle = m.hue * PI.toFloat() / 180f
             val at = center + Offset(cos(angle), sin(angle)) * (m.saturation * r * REACH)
-            drawHandle(at, (if (m.active) 19 else 14).dp.toPx(), m.tint, Color.White.copy(alpha = if (m.active) 1f else 0.8f))
-            val number = text.measure(m.label, style.copy(color = inkOn(m.tint)))
-            drawText(number, topLeft = at - Offset(number.size.width / 2f, number.size.height / 2f))
+            drawHandle(at, (if (m.active) 20 else 14).dp.toPx(), m.tint, Color.White.copy(alpha = if (m.active) 1f else 0.8f))
         }
     }
 }
@@ -218,7 +221,7 @@ fun ColourDisc(marks: List<DiscMark>, enabled: Boolean, onPick: (hue: Float, sat
 /** Disque des blancs : chaud à gauche, froid à droite. */
 @Composable
 fun WhiteDisc(warmth: Float, enabled: Boolean, onWarmth: (Float) -> Unit, modifier: Modifier = Modifier) {
-    val tint = lerp(WarmWhite, CoolWhite, warmth)
+    val tint = white(warmth)
     Canvas(
         modifier
             .semantics {
@@ -235,7 +238,7 @@ fun WhiteDisc(warmth: Float, enabled: Boolean, onWarmth: (Float) -> Unit, modifi
     ) {
         drawDisc(Brush.horizontalGradient(listOf(Color(0xFFFF9A45), Color(0xFFFFD9AE), Color(0xFFFFFAF4), Color(0xFFB9D2FF))))
         drawRim()
-        drawHandle(Offset(size.width * ((1 - REACH) / 2 + warmth * REACH), center.y), 19.dp.toPx(), tint)
+        drawHandle(Offset(size.width * ((1 - REACH) / 2 + warmth * REACH), center.y), 20.dp.toPx(), tint)
     }
 }
 
@@ -262,82 +265,105 @@ private fun DrawScope.drawRim() {
     )
 }
 
+/** Une nuance : le nom sert aux lecteurs d'écran, [picked] l'élargit. */
+class Shade(val name: String, val tint: Color, val picked: Boolean, val onPick: () -> Unit)
+
+/** Nuancier : des gélules lumineuses, celle qui est choisie s'étire et rayonne. */
 @Composable
-fun Swatch(name: String, colour: Color, picked: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Canvas(Modifier.size(48.dp).springy(name, onClick, enabled).alpha(if (enabled) 1f else 0.25f)) {
-        val r = 16.dp.toPx()
-        drawBead(colour, if (picked) 1f else 0.62f, center, r)
-        if (picked) drawCircle(Color.White, r + 5.dp.toPx(), style = Stroke(2.dp.toPx()))
+fun Shades(shades: List<Shade>, enabled: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier.alpha(if (enabled) 1f else 0.25f), Arrangement.spacedBy(7.dp)) {
+        shades.forEach { shade ->
+            val lift by animateFloatAsState(
+                if (shade.picked) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 420f), label = "nuance",
+            )
+            Canvas(
+                Modifier.weight((1f + 0.95f * lift).coerceAtLeast(0.5f)).fillMaxHeight()
+                    .springy(shade.name, shade.onPick, enabled).semantics { selected = shade.picked },
+            ) {
+                val glow = lift.coerceIn(0f, 1f)
+                val corner = CornerRadius(minOf(size.width, size.height) / 2)
+                drawIntoCanvas {
+                    pillGlow.color = shade.tint.copy(alpha = 0.20f + 0.65f * glow)
+                    it.drawRoundRect(0f, 2.dp.toPx(), size.width, size.height, corner.x, corner.y, pillGlow)
+                }
+                drawRoundRect(
+                    Brush.verticalGradient(
+                        0f to lerp(shade.tint, Color.White, 0.30f + 0.18f * glow), 0.5f to shade.tint,
+                        1f to lerp(shade.tint, Color.Black, 0.24f - 0.16f * glow),
+                    ),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.04f))),
+                    cornerRadius = corner, style = Stroke(1.dp.toPx()),
+                )
+                if (glow > 0f) drawCircle(inkOn(shade.tint).copy(alpha = glow * 0.9f), 3.5.dp.toPx())
+            }
+        }
     }
 }
 
-/** Grande barre de luminosité, comme celle du centre de contrôle. */
+private val pillGlow = Paint().apply { asFrameworkPaint().maskFilter = BlurMaskFilter(20f, BlurMaskFilter.Blur.NORMAL) }
+
+/** Petit bouton qui montre l'autre disque : les blancs, ou les couleurs. */
+@Composable
+fun ModeButton(toWhite: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Canvas(
+        modifier.size(48.dp).springy(if (toWhite) "Passer aux blancs" else "Passer aux couleurs", onClick, enabled)
+            .alpha(if (enabled) 1f else 0.25f),
+    ) {
+        val r = 18.dp.toPx()
+        drawIntoCanvas { it.drawCircle(center + Offset(0f, r * 0.15f), r, shadow) }
+        if (toWhite) drawCircle(Brush.linearGradient(listOf(WarmWhite, Color(0xFFFFF6EA), CoolWhite), center - Offset(r, r), center + Offset(r, r)), r)
+        else {
+            drawCircle(Brush.sweepGradient(WHEEL), r)
+            drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), radius = r * 0.8f), r * 0.8f)
+        }
+        drawCircle(Color.White, r, style = Stroke(2.dp.toPx()))
+    }
+}
+
+/** Luminosité verticale, comme dans le centre de contrôle ; la valeur ne s'affiche que pendant le geste. */
 @Composable
 fun LevelBar(level: Float, tint: Color, on: Boolean, enabled: Boolean, onLevel: (Float) -> Unit, modifier: Modifier = Modifier) {
+    var held by remember { mutableStateOf(false) }
+    val reading by animateFloatAsState(if (held) 1f else 0f, label = "valeur")
+    val swell by animateFloatAsState(if (held) 1.035f else 1f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "prise")
+    val shape = RoundedCornerShape(34.dp)
     Box(
         modifier
-            .glass(CircleShape)
+            .graphicsLayer { scaleX = swell; scaleY = swell }
+            .drawBehind { if (on && enabled) drawGlow(tint, 0.30f * level, Offset(center.x, size.height * (1f - level / 2)), size.height * 0.62f) }
+            .glass(shape)
             .semantics {
                 contentDescription = "Luminosité"
                 progressBarRangeInfo = ProgressBarRangeInfo(level, 0f..1f)
                 if (enabled) setProgress { onLevel(it.coerceIn(0f, 1f)); true } else disabled()
             }
-            .touch(enabled) { p, area ->
-                val start = area.height
-                onLevel(((p.x - start) / (area.width - start * 1.15f)).coerceIn(0f, 1f))
+            .touch(enabled, { held = it }) { p, area ->
+                val rim = 14.dp.toPx()
+                onLevel((1f - (p.y - rim) / (area.height - 2 * rim)).coerceIn(0f, 1f))
             }
             .alpha(if (enabled) 1f else 0.3f),
-        Alignment.CenterStart,
     ) {
+        val shade = if (on) tint else Color(0xFF55565E)
         Canvas(Modifier.fillMaxSize()) {
-            val h = size.height
-            val end = h + level * (size.width - h)
-            val shade = if (on) tint else Color(0xFF55565E)
-            drawRoundRect(
-                Brush.horizontalGradient(
-                    0f to lerp(shade, Color.Black, 0.40f), 0.62f to shade, 1f to lerp(shade, Color.White, 0.42f), startX = 0f, endX = end,
-                ),
-                size = Size(end, h), cornerRadius = CornerRadius(h / 2),
+            val top = size.height * (1f - (0.05f + 0.95f * level))
+            drawRect(
+                Brush.verticalGradient(0f to lerp(shade, Color.White, 0.48f), 0.45f to shade, 1f to lerp(shade, Color.Black, 0.30f), startY = top, endY = size.height),
+                Offset(0f, top), Size(size.width, size.height - top),
             )
-            drawRoundRect(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), 0f, h * 0.55f),
-                size = Size(end, h), cornerRadius = CornerRadius(h / 2),
-            )
-            val grip = Size(4.dp.toPx(), h * 0.38f)
-            drawRoundRect(
-                Color.White, Offset(end - h * 0.30f, (h - grip.height) / 2), grip, CornerRadius(grip.width / 2),
-            )
+            val grip = Size(size.width * 0.34f, 4.dp.toPx())
+            val y = (top + 9.dp.toPx()).coerceAtMost(size.height - 16.dp.toPx())
+            drawRoundRect(inkOn(shade).copy(alpha = 0.85f), Offset((size.width - grip.width) / 2, y), grip, CornerRadius(grip.height / 2))
         }
-        val label = if (level > 0.22f && on) inkOn(lerp(tint, Color.Black, 0.30f)) else Color.White
-        Glyph(Icons.Sun, if (on) inkOn(lerp(tint, Color.Black, 0.30f)) else Color.White, 24.dp, Modifier.padding(start = 18.dp))
-        Text(
-            "${(level * 100).roundToInt().coerceAtLeast(1)} %",
-            Modifier.padding(start = 54.dp), color = label,
-            style = MaterialTheme.typography.titleMedium,
+        Glyph(
+            Icons.Sun, if (level > 0.16f) inkOn(lerp(shade, Color.Black, 0.18f)) else Ink, 26.dp,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp),
         )
-    }
-}
-
-@Composable
-fun Segment(options: List<String>, selected: Int, enabled: Boolean, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val slide by animateFloatAsState(selected.toFloat(), spring(dampingRatio = 0.75f, stiffness = 500f), label = "onglet")
-    Row(
-        modifier.glass(CircleShape).alpha(if (enabled) 1f else 0.4f).drawBehind {
-            val gap = 4.dp.toPx()
-            val w = size.width / options.size
-            drawRoundRect(
-                Color.White.copy(alpha = 0.18f), Offset(slide * w + gap, gap), Size(w - 2 * gap, size.height - 2 * gap),
-                CornerRadius(size.height / 2),
-            )
-        },
-    ) {
-        options.forEachIndexed { i, option ->
-            Box(
-                Modifier.weight(1f).height(46.dp)
-                    .clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Tab) { onSelect(i) }
-                    .semantics { this.selected = i == selected },
-                Alignment.Center,
-            ) { Text(option, color = if (i == selected) Ink else Muted, style = MaterialTheme.typography.titleMedium) }
-        }
+        Text(
+            "${(level * 100).roundToInt().coerceAtLeast(1)}", Modifier.align(Alignment.Center).alpha(reading),
+            color = if (level > 0.52f) inkOn(shade) else Ink, style = MaterialTheme.typography.titleLarge,
+        )
     }
 }

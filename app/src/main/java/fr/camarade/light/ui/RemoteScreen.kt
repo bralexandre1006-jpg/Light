@@ -4,9 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,16 +14,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -50,20 +48,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.camarade.light.Lamp
 import fr.camarade.light.LampState
 import fr.camarade.light.Scene
 import fr.camarade.light.UiState
-import fr.camarade.light.tuya.Link
 import kotlin.math.abs
 
 class RemoteActions(
@@ -82,13 +86,17 @@ private sealed interface Sheet {
     data class OfScene(val scene: Scene?) : Sheet
 }
 
-private val QUICK = listOf(
-    Triple("Rouge", 0f, 1f), Triple("Orange", 26f, 1f), Triple("Vert", 130f, 1f),
+private val COLOURS = listOf(
+    Triple("Rouge", 0f, 1f), Triple("Orange", 26f, 1f), Triple("Vert", 130f, 1f), Triple("Turquoise", 178f, 1f),
     Triple("Bleu", 225f, 1f), Triple("Violet", 272f, 1f), Triple("Rose", 325f, 0.85f),
 )
+private val WHITES = listOf("Bougie" to 0f, "Chaud" to 0.25f, "Neutre" to 0.5f, "Jour" to 0.75f, "Froid" to 1f)
+
+/** En dessous de cette hauteur (écran partagé, paysage), l'écran défile au lieu de s'écraser. */
+private val MIN_HEIGHT = 540.dp
 
 @Composable
-fun RemoteScreen(ui: UiState, actions: RemoteActions) {
+fun RemoteScreen(ui: UiState, actions: RemoteActions, insets: PaddingValues = WindowInsets.safeDrawing.asPaddingValues()) {
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     val targets = ui.targets
     val ready = targets.filter { it.ready }
@@ -97,18 +105,20 @@ fun RemoteScreen(ui: UiState, actions: RemoteActions) {
     val enabled = ready.isNotEmpty()
     val on = ready.any { it.state.on }
     val tint by animateColorAsState(state.tint(), tween(200), label = "teinte")
-
     val glows = rememberGlows(ui.lamps)
+    val top = insets.calculateTopPadding()
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().grain().windowInsetsPadding(WindowInsets.safeDrawing), Alignment.TopCenter,
-    ) {
-        val screen = maxHeight
-        val disc = minOf(maxWidth - 172.dp, 216.dp)
-        Column(Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).height(maxOf(screen, 820.dp))) {
+    BoxWithConstraints(Modifier.fillMaxSize().grain()) {
+        val tall = maxOf(maxHeight, MIN_HEIGHT)
+        val room = tall - top - insets.calculateBottomPadding()
+        val inner = minOf(maxWidth, 480.dp) - 40.dp
+        val disc = minOf(room * 0.30f, inner - 104.dp, 264.dp)
+        // Le défilement couperait la lumière sous la barre d'état : il n'existe que s'il est indispensable.
+        val scroll = if (maxHeight < MIN_HEIGHT) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Column(Modifier.fillMaxWidth().then(scroll).height(tall)) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                Lamps(ui, glows, actions, { sheet = Sheet.OfLamp(it) }, Modifier.fillMaxSize())
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.SpaceBetween) {
+                Lamps(ui, glows, actions, { sheet = Sheet.OfLamp(it) }, top, Modifier.fillMaxSize())
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = top + 6.dp), Arrangement.SpaceBetween) {
                     Puck("Réglages Tuya", actions.settings, 52.dp) { Glyph(Icons.Settings, size = 22.dp) }
                     Puck(
                         if (on) "Éteindre" else "Allumer", { actions.change { it.copy(on = !on) } }, 52.dp,
@@ -116,63 +126,58 @@ fun RemoteScreen(ui: UiState, actions: RemoteActions) {
                     ) { Glyph(Icons.Power, if (on) inkOn(tint) else Ink, 24.dp) }
                 }
             }
-            Notice(ui)
-            Spacer(Modifier.height(16.dp))
             Column(
-                Modifier.padding(horizontal = 10.dp).fillMaxWidth().litPanel(RoundedCornerShape(40.dp), glows).padding(14.dp),
+                Modifier.fillMaxWidth().litPanel(glows).padding(top = 22.dp, bottom = insets.calculateBottomPadding() + 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Segment(
-                    listOf("Couleur", "Blanc"), if (state.colour) 0 else 1, enabled,
-                    { i -> actions.change { it.copy(on = true, colour = i == 0) } }, Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(18.dp))
-                Crossfade(state.colour, label = "disque") { colour ->
-                    Row(Modifier.fillMaxWidth().height(disc), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        val pick = { h: Float, s: Float ->
-                            actions.change { it.copy(on = true, colour = true, hue = h, saturation = s) }
-                        }
-                        if (colour) {
-                            Quick(QUICK.take(3), state, enabled, pick)
-                            ColourDisc(
-                                ui.lamps.mapIndexedNotNull { i, lamp ->
+                Row(Modifier.width(inner).height(disc), Arrangement.SpaceBetween) {
+                    Box(Modifier.size(disc)) {
+                        Crossfade(state.colour, label = "disque") { colour ->
+                            if (colour) ColourDisc(
+                                ui.lamps.mapNotNull { lamp ->
                                     if (!lamp.ready || !lamp.state.on || !lamp.state.colour) null
-                                    else DiscMark(
-                                        "${i + 1}", lamp.state.hue, lamp.state.saturation, lamp.state.tint(),
-                                        targets.any { it.id == lamp.id },
-                                    )
+                                    else DiscMark(lamp.state.hue, lamp.state.saturation, lamp.state.tint(), targets.any { it.id == lamp.id })
                                 },
-                                enabled, pick, Modifier.size(disc),
+                                enabled, { h, s -> actions.change { it.copy(on = true, colour = true, hue = h, saturation = s) } }, Modifier.size(disc),
+                            ) else WhiteDisc(
+                                state.warmth, enabled && state.hasWarmth,
+                                { v -> actions.change { it.copy(on = true, colour = false, warmth = v) } }, Modifier.size(disc),
                             )
-                            Quick(QUICK.drop(3), state, enabled, pick)
-                        } else {
-                            Text("Chaud", Modifier.width(52.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                            WhiteDisc(state.warmth, enabled && state.hasWarmth, { v ->
-                                actions.change { it.copy(on = true, colour = false, warmth = v) }
-                            }, Modifier.size(disc))
-                            Text("Froid", Modifier.width(52.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
                         }
+                        ModeButton(
+                            state.colour, enabled, { actions.change { it.copy(on = true, colour = !state.colour) } },
+                            Modifier.align(Alignment.BottomStart).offset((-6).dp, 6.dp),
+                        )
                     }
+                    LevelBar(
+                        state.level, tint, on, enabled, { v -> actions.change { it.copy(on = true, level = v) } },
+                        Modifier.width(80.dp).fillMaxHeight(),
+                    )
                 }
-                Spacer(Modifier.height(18.dp))
-                LevelBar(
-                    state.level, tint, on, enabled, { v -> actions.change { it.copy(on = true, level = v) } },
-                    Modifier.fillMaxWidth().height(56.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            LazyRow(
-                Modifier.padding(bottom = 10.dp), contentPadding = PaddingValues(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(ui.scenes, key = { it.id }) { scene ->
-                    SceneCard(scene, ui.activeScene == scene.id, { actions.play(scene) }, { sheet = Sheet.OfScene(scene) })
+                Crossfade(state.colour, Modifier.padding(top = 20.dp, bottom = 18.dp), label = "nuancier") { colour ->
+                    Shades(
+                        if (colour) COLOURS.map { (name, h, s) ->
+                            val picked = state.on && abs(state.hue - h) < 2f && abs(state.saturation - s) < 0.02f
+                            Shade(name, shown(h, s), picked) { actions.change { it.copy(on = true, colour = true, hue = h, saturation = s) } }
+                        } else WHITES.map { (name, w) ->
+                            Shade(name, white(w), state.on && abs(state.warmth - w) < 0.02f) {
+                                actions.change { it.copy(on = true, colour = false, warmth = w) }
+                            }
+                        },
+                        enabled && (colour || state.hasWarmth), Modifier.width(inner).height(48.dp),
+                    )
                 }
-                item(key = "+") {
-                    Box(
-                        Modifier.springy("Créer une ambiance", { sheet = Sheet.OfScene(null) }).size(72.dp, 88.dp).glass(SceneShape),
-                        Alignment.Center,
-                    ) { Glyph(Icons.Plus) }
+                val card = (room * 0.115f).coerceIn(74.dp, 104.dp)
+                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(ui.scenes, key = { it.id }) { scene ->
+                        SceneCard(scene, ui.activeScene == scene.id, card, { actions.play(scene) }, { sheet = Sheet.OfScene(scene) })
+                    }
+                    item(key = "+") {
+                        Box(
+                            Modifier.springy("Créer une ambiance", { sheet = Sheet.OfScene(null) }).size(66.dp, card).glass(SceneShape),
+                            Alignment.Center,
+                        ) { Glyph(Icons.Plus) }
+                    }
                 }
             }
         }
@@ -187,74 +192,60 @@ fun RemoteScreen(ui: UiState, actions: RemoteActions) {
     }
 }
 
-@Composable
-private fun Notice(ui: UiState) {
-    val alert = when {
-        !ui.onWifi -> "Connecte le téléphone au Wi-Fi des ampoules"
-        ui.lamps.any { it.link == Link.BadKey } -> "Clé refusée : resynchronise dans les réglages"
-        ui.lamps.all { it.link == Link.Unreachable } -> "Aucune ampoule ne répond. Sont-elles sous tension ?"
-        else -> return
-    }
-    Text(
-        alert, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp), Alert, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
-    )
-}
-
-@Composable
-private fun Quick(colours: List<Triple<String, Float, Float>>, state: LampState, enabled: Boolean, onPick: (Float, Float) -> Unit) {
-    Column(Modifier.fillMaxHeight(), Arrangement.SpaceEvenly) {
-        colours.forEach { (name, h, s) ->
-            val picked = state.on && abs(state.hue - h) < 2f && abs(state.saturation - s) < 0.02f
-            Swatch(name, shown(h, s), picked, enabled) { onPick(h, s) }
+/** Panneau de verre qui descend jusqu'au bord de l'écran ; son arête reflète chaque ampoule. */
+private fun Modifier.litPanel(glows: List<Glow>): Modifier {
+    val shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)
+    return this
+        .clip(shape)
+        .background(Color(0xFF121215))
+        .drawBehind {
+            glows.forEachIndexed { i, g ->
+                drawGlow(g.tint, 0.40f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -24.dp.toPx()), size.width * 0.58f)
+            }
         }
-    }
-}
-
-/** Panneau de verre éclairé par les ampoules juste au-dessus. */
-private fun Modifier.litPanel(shape: Shape, glows: List<Glow>): Modifier = this
-    .clip(shape)
-    .background(Color(0xFF141417))
-    .drawBehind {
-        glows.forEachIndexed { i, g ->
-            drawGlow(g.tint, 0.34f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -20.dp.toPx()), size.width * 0.52f)
+        .drawWithContent {
+            drawContent()
+            val edge = Path().apply {
+                addRoundRect(RoundRect(Rect(0f, 0f, size.width, size.height + 60.dp.toPx()), CornerRadius(38.dp.toPx())))
+            }
+            drawPath(edge, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent), 0f, 60.dp.toPx()), style = Stroke(2.dp.toPx()))
+            glows.forEachIndexed { i, g ->
+                val at = Offset(size.width * (i + 0.5f) / glows.size, 0f)
+                drawPath(
+                    edge,
+                    Brush.radialGradient(listOf(lerp(g.tint, Color.White, 0.55f).copy(alpha = g.power), Color.Transparent), at, size.width * 0.30f),
+                    style = Stroke(3.dp.toPx()),
+                )
+            }
         }
-    }
-    .border(
-        1.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 0.25f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = 0.07f)),
-        shape,
-    )
+}
 
 private val SceneShape = RoundedCornerShape(26.dp)
 
 @Composable
-private fun SceneCard(scene: Scene, active: Boolean, onPlay: () -> Unit, onEdit: () -> Unit) {
-    val first = scene.lookFor(0)
-    val second = scene.lookFor(1)
+private fun SceneCard(scene: Scene, active: Boolean, height: Dp, onPlay: () -> Unit, onEdit: () -> Unit) {
     val lift by animateFloatAsState(if (active) 1f else 0f, tween(250), label = "ambiance")
-    Column(
+    Box(
         Modifier
             .springy("Ambiance ${scene.name}", onPlay, longLabel = "Modifier l'ambiance", onLongClick = onEdit)
             .semantics { selected = active }
-            .size(94.dp, 88.dp)
-            .glass(SceneShape)
-            .drawBehind {
-                if (lift > 0f) {
-                    drawRect(Color.White.copy(alpha = 0.10f * lift))
-                    drawGlow(first.tint(), 0.55f * lift, Offset(0f, 0f), size.width * 0.9f)
-                    drawGlow(second.tint(), 0.55f * lift, Offset(size.width, 0f), size.width * 0.9f)
+            .size(maxOf(height * 1.22f, 110.dp), height)
+            .clip(SceneShape)
+            .drawWithCache {
+                val edge = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.06f)))
+                onDrawWithContent {
+                    drawScenery(scene)
+                    drawContent()
+                    val round = CornerRadius(26.dp.toPx())
+                    drawRoundRect(edge, cornerRadius = round, style = Stroke(2.dp.toPx()))
+                    if (lift > 0f) drawRoundRect(Color.White.copy(alpha = lift), cornerRadius = round, style = Stroke(5.dp.toPx()))
                 }
             },
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Alignment.BottomStart,
     ) {
-        Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val r = 13.dp.toPx()
-            val y = size.height * 0.56f
-            drawBead(first.tint(), 0.45f + 0.55f * first.level, Offset(center.x - r * 0.98f, y), r)
-            drawBead(second.tint(), 0.45f + 0.55f * second.level, Offset(center.x + r * 0.98f, y), r)
-        }
         Text(
-            scene.name, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 11.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            color = if (active) Ink else Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.titleSmall,
+            scene.name, Modifier.padding(start = 13.dp, end = 10.dp, bottom = 9.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = Color.White, style = MaterialTheme.typography.titleSmall,
         )
     }
 }

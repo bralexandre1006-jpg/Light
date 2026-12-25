@@ -87,8 +87,14 @@ fun shown(hue: Float, saturation: Float = 1f): Color {
     return lerp(Color(0xFFFFF6EE), lerp(a, b, (h - from) / (to - from)), saturation)
 }
 
+/** Du blanc chaud au blanc froid, en passant par un vrai blanc plutôt que par un beige rosé. */
+fun white(warmth: Float): Color {
+    val middle = Color(0xFFFFF1DC)
+    return if (warmth < 0.5f) lerp(WarmWhite, middle, warmth * 2) else lerp(middle, CoolWhite, warmth * 2 - 1)
+}
+
 private fun tint(colour: Boolean, hue: Float, saturation: Float, warmth: Float): Color =
-    if (colour) shown(hue, saturation) else lerp(WarmWhite, CoolWhite, warmth)
+    if (colour) shown(hue, saturation) else white(warmth)
 
 fun LampState.tint() = tint(colour, hue, saturation, warmth)
 fun Look.tint() = tint(colour, hue, saturation, warmth)
