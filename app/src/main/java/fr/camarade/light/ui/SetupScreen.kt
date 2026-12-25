@@ -1,5 +1,6 @@
 package fr.camarade.light.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -47,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fr.camarade.light.tuya.Credentials
 import fr.camarade.light.tuya.Region
@@ -75,7 +79,7 @@ fun SetupScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(Backdrop)
+            .drawBehind { drawGlow(WarmWhite, 0.34f, Offset(size.width / 2, 110.dp.toPx()), size.width * 0.9f) }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
@@ -83,26 +87,29 @@ fun SetupScreen(
     ) {
         Box(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) {
             if (onBack != null) Puck("Retour", onBack, 48.dp) { Glyph(Icons.Back) }
-            else Logo(Ink, lit = true, Modifier.padding(top = 12.dp).size(64.dp))
+            Canvas(Modifier.align(Alignment.TopCenter).size(150.dp)) { drawBulb(WarmWhite, 0.9f, size.width * 1.1f) }
         }
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
             Text(
                 if (onBack == null) "Relie tes ampoules" else "Compte Tuya",
-                Modifier.padding(top = 20.dp), style = MaterialTheme.typography.displaySmall,
+                Modifier.fillMaxWidth().padding(top = 16.dp), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.displaySmall,
             )
             Text(
                 "Tuya n'est contacté que pour récupérer les clés. Ensuite, le téléphone parle aux ampoules directement en Wi-Fi.",
-                Modifier.padding(top = 8.dp, bottom = 20.dp),
+                Modifier.padding(top = 10.dp, bottom = 22.dp), Muted, textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge,
             )
+            Column(Modifier.glass(RoundedCornerShape(28.dp)).padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 6.dp)) {
             STEPS.forEachIndexed { i, step ->
                 Row(Modifier.padding(bottom = 12.dp)) {
-                    Text("${i + 1}", Modifier.width(24.dp), color = Muted, style = MaterialTheme.typography.labelLarge)
+                    Text("${i + 1}", Modifier.width(24.dp), color = WarmWhite, style = MaterialTheme.typography.labelLarge)
                     Text(step, style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            TextButton({ runCatching { links.openUri("https://platform.tuya.com") } }, Modifier.padding(start = 12.dp)) {
-                Text("Ouvrir platform.tuya.com", style = MaterialTheme.typography.labelLarge)
+            TextButton({ runCatching { links.openUri("https://platform.tuya.com") } }, Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Ouvrir platform.tuya.com", color = WarmWhite, style = MaterialTheme.typography.labelLarge)
+            }
             }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(

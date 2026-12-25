@@ -13,9 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -25,8 +25,6 @@ import kotlin.math.pow
 const val SPLASH_MS = 2500f
 private const val LIT_AT = 1040f
 private const val REVEAL_AT = 1780f
-
-private val Off = Color(0xFF4A4B50)
 
 private fun seg(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
 private fun easeOut(x: Float) = 1 - (1 - x).pow(3)
@@ -54,36 +52,35 @@ fun Splash(onDone: () -> Unit) {
 @Composable
 fun SplashFrame(time: () -> Float) = Canvas(Modifier.fillMaxSize()) {
     val t = time()
-    val side = 250.dp.toPx()
-    val fade = 1f - seg(t, REVEAL_AT, SPLASH_MS)
-    if (t < REVEAL_AT) drawRect(Color.Black)
+    if (t < REVEAL_AT) drawRect(Room)
 
+    val side = 230.dp.toPx()
     val at = Offset(center.x, center.y - (1f - backOut(seg(t, 80f, 700f))) * (center.y + side))
-    val glow = when {
+    val power = when {
         t >= LIT_AT -> 1f
-        t in 880f..930f -> 0.6f
-        t in 970f..1000f -> 0.35f
+        t in 880f..930f -> 0.55f
+        t in 970f..1000f -> 0.30f
         else -> 0f
     }
-    if (glow > 0f) {
-        val flood = seg(t, 1300f, 1640f).pow(1.6f)
-        val full = hypot(size.width, size.height)
-        val radius = side * (0.75f + 0.35f * easeOut(seg(t, LIT_AT, 1300f))) + full * 3f * flood
-        drawRect(
-            Brush.radialGradient(
-                0f to Color.White.copy(alpha = (0.60f + 0.40f * flood) * glow * fade),
-                (0.4f + 0.3f * flood) to Color(0xFFFFE6BF).copy(alpha = (0.34f + 0.66f * flood) * glow * fade),
-                1f to Color.Transparent,
-                center = at, radius = radius,
-            ),
-        )
-    }
-    val pop = seg(t, LIT_AT, 1280f)
-    val bulb = lerp(Off, Color.White, glow)
-    val out = 1f - seg(t, 1560f, REVEAL_AT)
-    if (out > 0f) {
-        // Au cœur de la lumière, le logo passe en ambre pour rester lisible jusqu'au bout.
-        val ink = lerp(bulb, Color(0xFFFFA63D), seg(t, 1360f, 1500f))
-        drawLogo(ink.copy(alpha = out), side, at, rays = pop, rayScale = 0.75f + 0.25f * backOut(pop))
+    val flood = seg(t, 1360f, 1720f).pow(2.2f)
+    if (t < REVEAL_AT) {
+        drawGlow(WarmWhite, 0.55f * power, at, side * (1.1f + 0.5f * easeOut(seg(t, LIT_AT, 1300f))))
+        val pop = seg(t, LIT_AT, 1280f)
+        drawBulb(WarmWhite, power, side, at, rayScale = 0.75f + 0.25f * backOut(pop))
+        if (flood > 0f) {
+            // Le cœur blanc grandit derrière un front ambré : jamais de gris entre le noir et la lumière.
+            val radius = side * 0.3f + hypot(size.width, size.height) * 1.5f * flood
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color.White, 0.42f to Color(0xFFFFF3E0), 0.62f to Color(0xFFFFCF94).copy(alpha = 0.85f),
+                    0.82f to WarmWhite.copy(alpha = 0.32f), 1f to WarmWhite.copy(alpha = 0f), center = at, radius = radius,
+                ),
+                radius, at,
+            )
+        }
+    } else {
+        // Lumière additive : l'app apparaît comme après un éblouissement, sans voile laiteux.
+        val rest = (1f - seg(t, REVEAL_AT, SPLASH_MS)).pow(2.4f)
+        drawRect(Color(rest, rest * (0.80f + 0.16f * rest), rest * (0.55f + 0.35f * rest)), blendMode = BlendMode.Plus)
     }
 }

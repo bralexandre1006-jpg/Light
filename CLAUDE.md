@@ -8,7 +8,8 @@
 - Workflow GitHub Actions : à définir.
 - Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP, noms, ambiances). Sauvegarde Android désactivée.
 - Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
-- Design : même langage que l'app télécommande `Remote-TitanOS` (relief mat `matte`, creux à points `well`, bouton lumineux `glowing`), police Inter. Pas de bouton Letterboxd.
+- Design : fond noir baigné par la vraie lumière des ampoules, logo en néon (`drawBulb`), verre sombre (`glass`), police Inter. Pas de bouton Letterboxd.
+- Couleurs affichées via `shown()` (palette adoucie) ; l'ampoule reçoit toujours la teinte et la saturation exactes.
 - Une ambiance contient un réglage par ampoule, dans l'ordre de leurs numéros.
 
 ## Vérifier
