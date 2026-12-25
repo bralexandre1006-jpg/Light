@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -55,16 +53,11 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.camarade.light.Lamp
 import fr.camarade.light.LampState
@@ -72,7 +65,6 @@ import fr.camarade.light.Scene
 import fr.camarade.light.UiState
 import fr.camarade.light.tuya.Link
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 class RemoteActions(
     val change: ((LampState) -> LampState) -> Unit,
@@ -106,72 +98,79 @@ fun RemoteScreen(ui: UiState, actions: RemoteActions) {
     val on = ready.any { it.state.on }
     val tint by animateColorAsState(state.tint(), tween(200), label = "teinte")
 
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), Alignment.TopCenter) {
+    val glows = rememberGlows(ui.lamps)
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().grain().windowInsetsPadding(WindowInsets.safeDrawing), Alignment.TopCenter,
+    ) {
         val screen = maxHeight
-        val disc = minOf(maxWidth - 172.dp, 228.dp)
-        Column(
-            Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).height(maxOf(screen, 780.dp))
-                .padding(top = 8.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Puck("Réglages Tuya", actions.settings, 52.dp) { Glyph(Icons.Settings, size = 22.dp) }
-                Notice(ui, Modifier.weight(1f).padding(horizontal = 12.dp))
-                Puck(
-                    if (on) "Éteindre" else "Allumer", { actions.change { it.copy(on = !on) } }, 52.dp,
-                    enabled = enabled, glow = if (on) tint else null,
-                ) { Glyph(Icons.Power, if (on) inkOn(tint) else Ink, 24.dp) }
-            }
-
-            Lamps(ui, actions, { sheet = Sheet.OfLamp(it) }, Modifier.fillMaxWidth().weight(1f))
-
-            Segment(
-                listOf("Couleur", "Blanc"), if (state.colour) 0 else 1, enabled,
-                { i -> actions.change { it.copy(on = true, colour = i == 0) } }, Modifier.width(232.dp),
-            )
-            Spacer(Modifier.height(20.dp))
-            Crossfade(state.colour, label = "disque") { colour ->
-                Row(
-                    Modifier.fillMaxWidth().height(disc), Arrangement.SpaceEvenly, Alignment.CenterVertically,
-                ) {
-                    val pick = { h: Float, s: Float ->
-                        actions.change { it.copy(on = true, colour = true, hue = h, saturation = s) }
-                    }
-                    if (colour) {
-                        Quick(QUICK.take(3), state, enabled, pick)
-                        ColourDisc(
-                            ui.lamps.mapIndexedNotNull { i, lamp ->
-                                if (!lamp.ready || !lamp.state.on || !lamp.state.colour) null
-                                else DiscMark(
-                                    "${i + 1}", lamp.state.hue, lamp.state.saturation, lamp.state.tint(),
-                                    targets.any { it.id == lamp.id },
-                                )
-                            },
-                            enabled, pick, Modifier.size(disc),
-                        )
-                        Quick(QUICK.drop(3), state, enabled, pick)
-                    } else {
-                        Text("Chaud", Modifier.width(56.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                        WhiteDisc(state.warmth, enabled && state.hasWarmth, { v ->
-                            actions.change { it.copy(on = true, colour = false, warmth = v) }
-                        }, Modifier.size(disc))
-                        Text("Froid", Modifier.width(56.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-                    }
+        val disc = minOf(maxWidth - 172.dp, 216.dp)
+        Column(Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).height(maxOf(screen, 820.dp))) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                Lamps(ui, glows, actions, { sheet = Sheet.OfLamp(it) }, Modifier.fillMaxSize())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.SpaceBetween) {
+                    Puck("Réglages Tuya", actions.settings, 52.dp) { Glyph(Icons.Settings, size = 22.dp) }
+                    Puck(
+                        if (on) "Éteindre" else "Allumer", { actions.change { it.copy(on = !on) } }, 52.dp,
+                        enabled = enabled, glow = if (on) tint else null,
+                    ) { Glyph(Icons.Power, if (on) inkOn(tint) else Ink, 24.dp) }
                 }
             }
-            Spacer(Modifier.height(22.dp))
-            LevelBar(
-                state.level, tint, on, enabled, { v -> actions.change { it.copy(on = true, level = v) } },
-                Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(58.dp),
-            )
+            Notice(ui)
             Spacer(Modifier.height(16.dp))
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.padding(horizontal = 10.dp).fillMaxWidth().litPanel(RoundedCornerShape(40.dp), glows).padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Segment(
+                    listOf("Couleur", "Blanc"), if (state.colour) 0 else 1, enabled,
+                    { i -> actions.change { it.copy(on = true, colour = i == 0) } }, Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(18.dp))
+                Crossfade(state.colour, label = "disque") { colour ->
+                    Row(Modifier.fillMaxWidth().height(disc), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        val pick = { h: Float, s: Float ->
+                            actions.change { it.copy(on = true, colour = true, hue = h, saturation = s) }
+                        }
+                        if (colour) {
+                            Quick(QUICK.take(3), state, enabled, pick)
+                            ColourDisc(
+                                ui.lamps.mapIndexedNotNull { i, lamp ->
+                                    if (!lamp.ready || !lamp.state.on || !lamp.state.colour) null
+                                    else DiscMark(
+                                        "${i + 1}", lamp.state.hue, lamp.state.saturation, lamp.state.tint(),
+                                        targets.any { it.id == lamp.id },
+                                    )
+                                },
+                                enabled, pick, Modifier.size(disc),
+                            )
+                            Quick(QUICK.drop(3), state, enabled, pick)
+                        } else {
+                            Text("Chaud", Modifier.width(52.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                            WhiteDisc(state.warmth, enabled && state.hasWarmth, { v ->
+                                actions.change { it.copy(on = true, colour = false, warmth = v) }
+                            }, Modifier.size(disc))
+                            Text("Froid", Modifier.width(52.dp), Muted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                LevelBar(
+                    state.level, tint, on, enabled, { v -> actions.change { it.copy(on = true, level = v) } },
+                    Modifier.fillMaxWidth().height(56.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            LazyRow(
+                Modifier.padding(bottom = 10.dp), contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(ui.scenes, key = { it.id }) { scene ->
                     SceneCard(scene, ui.activeScene == scene.id, { actions.play(scene) }, { sheet = Sheet.OfScene(scene) })
                 }
                 item(key = "+") {
                     Box(
-                        Modifier.springy("Créer une ambiance", { sheet = Sheet.OfScene(null) }).size(80.dp).glass(SceneShape),
+                        Modifier.springy("Créer une ambiance", { sheet = Sheet.OfScene(null) }).size(72.dp, 88.dp).glass(SceneShape),
                         Alignment.Center,
                     ) { Glyph(Icons.Plus) }
                 }
@@ -189,15 +188,15 @@ fun RemoteScreen(ui: UiState, actions: RemoteActions) {
 }
 
 @Composable
-private fun Notice(ui: UiState, modifier: Modifier) {
+private fun Notice(ui: UiState) {
     val alert = when {
         !ui.onWifi -> "Connecte le téléphone au Wi-Fi des ampoules"
         ui.lamps.any { it.link == Link.BadKey } -> "Clé refusée : resynchronise dans les réglages"
         ui.lamps.all { it.link == Link.Unreachable } -> "Aucune ampoule ne répond. Sont-elles sous tension ?"
-        else -> null
+        else -> return
     }
     Text(
-        alert.orEmpty(), modifier, Alert, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+        alert, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp), Alert, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
     )
 }
 
@@ -211,137 +210,52 @@ private fun Quick(colours: List<Triple<String, Float, Float>>, state: LampState,
     }
 }
 
-/** Les ampoules et leur vraie lumière, branchées sur le bouton qui les relie. */
-@Composable
-private fun Lamps(ui: UiState, actions: RemoteActions, onEdit: (String) -> Unit, modifier: Modifier) {
-    val lamps = ui.lamps
-    val linked by animateFloatAsState(if (ui.linked) 1f else 0f, tween(450), label = "câble")
-    val tints = lamps.map { lamp ->
-        animateColorAsState(lamp.state.tint(), tween(250), label = "teinte").value
-    }
-    val powers = lamps.map { lamp ->
-        animateFloatAsState(
-            if (lamp.ready && lamp.state.on) 0.45f + 0.55f * lamp.state.level else 0f, tween(400), label = "puissance",
-        ).value
-    }
-    BoxWithConstraints(modifier) {
-        val cell = maxOf(maxWidth / lamps.size, 104.dp)
-        val bulb = minOf(cell * 0.92f, maxHeight - 86.dp, 190.dp)
-        val baseY = maxOf((maxHeight - 86.dp - bulb) / 2, 0.dp) + bulb
-        val nodeY = baseY + 6.dp
-        val inner = cell * lamps.size
-        Box(if (inner > maxWidth) Modifier.horizontalScroll(rememberScrollState()) else Modifier) {
-            Canvas(Modifier.width(inner).fillMaxHeight()) {
-                val y = (baseY - bulb * 0.54f).toPx()
-                lamps.indices.forEach { i ->
-                    val x = cell.toPx() * (i + 0.5f)
-                    drawGlow(tints[i], 0.62f * powers[i], Offset(x, y), bulb.toPx() * (1.15f + 0.75f * powers[i]))
-                }
-                if (lamps.size > 1) lamps.indices.forEach { i ->
-                    val from = Offset(cell.toPx() * (i + 0.5f), (baseY - bulb * 0.09f).toPx())
-                    val towards = if (from.x < center.x) -1f else 1f
-                    val to = Offset(center.x + towards * 26.dp.toPx(), nodeY.toPx())
-                    val wire = Path().apply {
-                        moveTo(from.x, from.y)
-                        cubicTo(from.x, to.y + 2.dp.toPx(), from.x - towards * 18.dp.toPx(), to.y, to.x, to.y)
-                    }
-                    drawPath(wire, Color.White.copy(alpha = 0.13f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
-                    val live = linked * if (powers[i] > 0f) 1f else 0f
-                    if (live > 0f) {
-                        for ((width, alpha) in listOf(9f to 0.10f, 5f to 0.22f, 2.2f to 1f)) {
-                            drawPath(
-                                wire,
-                                Brush.linearGradient(
-                                    listOf(tints[i].copy(alpha = alpha * live), lerp(tints[i], Color.White, 0.7f).copy(alpha = alpha * live)), from, to,
-                                ),
-                                style = Stroke(width.dp.toPx(), cap = StrokeCap.Round),
-                            )
-                        }
-                    }
-                }
-            }
-            Row(Modifier.width(inner).fillMaxHeight()) {
-                lamps.forEachIndexed { i, lamp ->
-                    LampCell(
-                        lamp, i + 1, tints[i], powers[i], ui.targets.any { it.id == lamp.id }, bulb, baseY,
-                        { actions.link(lamps.size == 1, lamp.id) }, { onEdit(lamp.id) }, Modifier.width(cell),
-                    )
-                }
-            }
-            if (lamps.size > 1) {
-                Puck(
-                    if (ui.linked) "Séparer les ampoules" else "Relier les ampoules",
-                    { actions.link(!ui.linked, ui.targets.first().id) }, 52.dp,
-                    Modifier.offset(inner / 2 - 26.dp, nodeY - 26.dp), glow = if (ui.linked) Ink else null,
-                ) { Glyph(if (ui.linked) Icons.Linked else Icons.Split, if (ui.linked) Room else Ink, 24.dp) }
-            }
+/** Panneau de verre éclairé par les ampoules juste au-dessus. */
+private fun Modifier.litPanel(shape: Shape, glows: List<Glow>): Modifier = this
+    .clip(shape)
+    .background(Color(0xFF141417))
+    .drawBehind {
+        glows.forEachIndexed { i, g ->
+            drawGlow(g.tint, 0.34f * g.power, Offset(size.width * (i + 0.5f) / glows.size, -20.dp.toPx()), size.width * 0.52f)
         }
     }
-}
+    .border(
+        1.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 0.25f to Color.White.copy(alpha = 0.05f), 1f to Color.White.copy(alpha = 0.07f)),
+        shape,
+    )
 
-@Composable
-private fun LampCell(
-    lamp: Lamp, number: Int, tint: Color, power: Float, chosen: Boolean, bulb: Dp, baseY: Dp,
-    onClick: () -> Unit, onEdit: () -> Unit, modifier: Modifier,
-) {
-    val presence by animateFloatAsState(if (chosen) 1f else 0.45f, tween(300), label = "présence")
-    val status = when {
-        lamp.link == Link.BadKey -> "Clé refusée"
-        lamp.link == Link.Unreachable -> "Injoignable"
-        !lamp.ready -> "Recherche…"
-        lamp.state.on -> "${(lamp.state.level * 100).roundToInt().coerceAtLeast(1)} %"
-        else -> "Éteinte"
-    }
-    Box(
-        modifier
-            .fillMaxHeight()
-            .springy("Ampoule $number, ${lamp.name}, $status", onClick, longLabel = "Renommer ou faire clignoter", onLongClick = onEdit)
-            .semantics { selected = chosen }
-            .alpha(presence),
-    ) {
-        Canvas(Modifier.fillMaxWidth().height(baseY)) {
-            drawBulb(tint, power, bulb.toPx() * 1.12f, Offset(center.x, (baseY - bulb / 2).toPx()))
-        }
-        Column(
-            Modifier.offset(y = baseY + 26.dp).fillMaxWidth().padding(horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                "$number  ${lamp.name}", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (lamp.ready) Ink else Muted, style = MaterialTheme.typography.titleMedium,
-            )
-            Text(status, maxLines = 1, color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-private val SceneShape = RoundedCornerShape(24.dp)
+private val SceneShape = RoundedCornerShape(26.dp)
 
 @Composable
 private fun SceneCard(scene: Scene, active: Boolean, onPlay: () -> Unit, onEdit: () -> Unit) {
-    val glows = scene.looks.map { it.tint() to (0.68f + 0.32f * it.level) }
-    Box(
+    val first = scene.lookFor(0)
+    val second = scene.lookFor(1)
+    val lift by animateFloatAsState(if (active) 1f else 0f, tween(250), label = "ambiance")
+    Column(
         Modifier
             .springy("Ambiance ${scene.name}", onPlay, longLabel = "Modifier l'ambiance", onLongClick = onEdit)
-            .size(112.dp, 80.dp)
-            .clip(SceneShape)
-            .background(
-                Brush.linearGradient(glows.map { (tint, strength) -> lerp(Color.Black, tint, strength * 0.92f) }.let { if (it.size > 1) it else it + it }),
-            )
+            .semantics { selected = active }
+            .size(94.dp, 88.dp)
+            .glass(SceneShape)
             .drawBehind {
-                drawGlow(lerp(glows.first().first, Color.White, 0.25f), glows.first().second * 0.6f, Offset(size.width * 0.2f, 0f), size.width * 0.6f)
-                drawRect(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.42f)))
-            }
-            .border(
-                if (active) 2.dp else 1.dp,
-                if (active) SolidColor(Color.White)
-                else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.04f))),
-                SceneShape,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        Alignment.BottomStart,
+                if (lift > 0f) {
+                    drawRect(Color.White.copy(alpha = 0.10f * lift))
+                    drawGlow(first.tint(), 0.55f * lift, Offset(0f, 0f), size.width * 0.9f)
+                    drawGlow(second.tint(), 0.55f * lift, Offset(size.width, 0f), size.width * 0.9f)
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(scene.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            val r = 13.dp.toPx()
+            val y = size.height * 0.56f
+            drawBead(first.tint(), 0.45f + 0.55f * first.level, Offset(center.x - r * 0.98f, y), r)
+            drawBead(second.tint(), 0.45f + 0.55f * second.level, Offset(center.x + r * 0.98f, y), r)
+        }
+        Text(
+            scene.name, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 11.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (active) Ink else Ink.copy(alpha = 0.82f), style = MaterialTheme.typography.titleSmall,
+        )
     }
 }
 

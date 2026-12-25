@@ -69,13 +69,14 @@ fun SplashFrame(time: () -> Float) = Canvas(Modifier.fillMaxSize()) {
         drawBulb(WarmWhite, power, side, at, rayScale = 0.75f + 0.25f * backOut(pop))
         if (flood > 0f) {
             // Le cœur blanc grandit derrière un front ambré : jamais de gris entre le noir et la lumière.
-            val radius = side * 0.3f + hypot(size.width, size.height) * 1.5f * flood
+            val radius = side * 0.55f + hypot(size.width, size.height) * 1.6f * flood
             drawCircle(
                 Brush.radialGradient(
-                    0f to Color.White, 0.42f to Color(0xFFFFF3E0), 0.62f to Color(0xFFFFCF94).copy(alpha = 0.85f),
-                    0.82f to WarmWhite.copy(alpha = 0.32f), 1f to WarmWhite.copy(alpha = 0f), center = at, radius = radius,
+                    0f to Color.White, 0.30f to Color(0xFFFFFAF3), 0.46f to Color(0xFFFFEBD0).copy(alpha = 0.95f),
+                    0.60f to Color(0xFFFFD7A6).copy(alpha = 0.74f), 0.74f to WarmWhite.copy(alpha = 0.42f),
+                    0.88f to WarmWhite.copy(alpha = 0.13f), 1f to WarmWhite.copy(alpha = 0f), center = at, radius = radius,
                 ),
-                radius, at,
+                radius, at, alpha = seg(t, 1360f, 1520f),
             )
         }
     } else {

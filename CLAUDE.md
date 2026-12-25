@@ -8,7 +8,7 @@
 - Workflow GitHub Actions : à définir.
 - Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP, noms, ambiances). Sauvegarde Android désactivée.
 - Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
-- Design : fond noir baigné par la vraie lumière des ampoules, logo en néon (`drawBulb`), verre sombre (`glass`), police Inter. Pas de bouton Letterboxd.
+- Design : ampoules opalines suspendues (`Opal.kt`, `Lamps.kt`) qui éclairent un panneau de verre, perles de lumière pour couleurs et ambiances, logo en néon au lancement (`drawBulb`), police Inter. Pas de bouton Letterboxd.
 - Couleurs affichées via `shown()` (palette adoucie) ; l'ampoule reçoit toujours la teinte et la saturation exactes.
 - Une ambiance contient un réglage par ampoule, dans l'ordre de leurs numéros.
 

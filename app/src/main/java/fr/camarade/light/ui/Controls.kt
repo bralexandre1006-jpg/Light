@@ -168,7 +168,11 @@ private fun DrawScope.drawHandle(at: Offset, radius: Float, tint: Color, ring: C
     drawCircle(tint, radius - 3.dp.toPx(), at)
 }
 
-private val WHEEL = List(37) { shown(it * 10f) }
+// Moyenne glissante : sans elle, chaque couleur de la palette laisse une arête visible sur le disque.
+private val WHEEL = List(73) { i ->
+    val around = (-4..4).map { shown((i * 5f + it * 6f + 360f) % 360f) }
+    Color(around.map { it.red }.average().toFloat(), around.map { it.green }.average().toFloat(), around.map { it.blue }.average().toFloat())
+}
 
 /** Disque des couleurs : la teinte tourne, le centre est pâle. */
 @Composable
@@ -194,8 +198,8 @@ fun ColourDisc(marks: List<DiscMark>, enabled: Boolean, onPick: (hue: Float, sat
         drawDisc(Brush.sweepGradient(WHEEL))
         drawCircle(
             Brush.radialGradient(
-                0f to Color(0xFFFFF6EE), 0.18f to Color(0xFFFFF6EE).copy(alpha = 0.86f),
-                0.55f to Color(0xFFFFF6EE).copy(alpha = 0.30f), 0.88f to Color.Transparent,
+                0f to Color(0xFFFFFAF5), 0.12f to Color(0xFFFFFAF5).copy(alpha = 0.90f), 0.32f to Color(0xFFFFFAF5).copy(alpha = 0.50f),
+                0.58f to Color(0xFFFFFAF5).copy(alpha = 0.16f), 0.85f to Color.Transparent,
                 radius = r,
             ),
             r,
@@ -249,20 +253,21 @@ private fun DrawScope.drawDisc(brush: Brush) {
 
 private fun DrawScope.drawRim() {
     val r = size.minDimension / 2
-    drawCircle(Brush.radialGradient(0.90f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f), radius = r), r)
+    drawCircle(Brush.radialGradient(0.80f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.26f), radius = r), r)
     drawCircle(
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.05f))),
-        r - 0.75.dp.toPx(), style = Stroke(1.5.dp.toPx()),
+        Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = 0.26f), Color.Transparent), center.y - r, center.y - r * 0.25f,
+        ),
+        r,
     )
 }
 
 @Composable
 fun Swatch(name: String, colour: Color, picked: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Canvas(Modifier.size(48.dp).springy(name, onClick, enabled).alpha(if (enabled) 1f else 0.25f)) {
-        drawGlow(colour, if (picked) 0.6f else 0.22f, center, size.width * 0.78f)
-        val r = 17.dp.toPx()
-        drawCircle(Brush.verticalGradient(listOf(lerp(colour, Color.White, 0.30f), colour), center.y - r, center.y + r), r)
-        if (picked) drawCircle(Color.White, r + 4.dp.toPx(), style = Stroke(2.dp.toPx()))
+        val r = 16.dp.toPx()
+        drawBead(colour, if (picked) 1f else 0.62f, center, r)
+        if (picked) drawCircle(Color.White, r + 5.dp.toPx(), style = Stroke(2.dp.toPx()))
     }
 }
 
@@ -289,11 +294,13 @@ fun LevelBar(level: Float, tint: Color, on: Boolean, enabled: Boolean, onLevel: 
             val end = h + level * (size.width - h)
             val shade = if (on) tint else Color(0xFF55565E)
             drawRoundRect(
-                Brush.horizontalGradient(listOf(lerp(shade, Color.Black, 0.22f), shade), 0f, end),
+                Brush.horizontalGradient(
+                    0f to lerp(shade, Color.Black, 0.40f), 0.62f to shade, 1f to lerp(shade, Color.White, 0.42f), startX = 0f, endX = end,
+                ),
                 size = Size(end, h), cornerRadius = CornerRadius(h / 2),
             )
             drawRoundRect(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), 0f, h * 0.6f),
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent), 0f, h * 0.55f),
                 size = Size(end, h), cornerRadius = CornerRadius(h / 2),
             )
             val grip = Size(4.dp.toPx(), h * 0.38f)
@@ -301,8 +308,8 @@ fun LevelBar(level: Float, tint: Color, on: Boolean, enabled: Boolean, onLevel: 
                 Color.White, Offset(end - h * 0.30f, (h - grip.height) / 2), grip, CornerRadius(grip.width / 2),
             )
         }
-        val label = if (level > 0.22f && on) inkOn(lerp(tint, Color.Black, 0.15f)) else Color.White
-        Glyph(Icons.Sun, if (on) inkOn(lerp(tint, Color.Black, 0.15f)) else Color.White, 24.dp, Modifier.padding(start = 18.dp))
+        val label = if (level > 0.22f && on) inkOn(lerp(tint, Color.Black, 0.30f)) else Color.White
+        Glyph(Icons.Sun, if (on) inkOn(lerp(tint, Color.Black, 0.30f)) else Color.White, 24.dp, Modifier.padding(start = 18.dp))
         Text(
             "${(level * 100).roundToInt().coerceAtLeast(1)} %",
             Modifier.padding(start = 54.dp), color = label,
@@ -326,7 +333,7 @@ fun Segment(options: List<String>, selected: Int, enabled: Boolean, onSelect: (I
     ) {
         options.forEachIndexed { i, option ->
             Box(
-                Modifier.weight(1f).height(48.dp)
+                Modifier.weight(1f).height(46.dp)
                     .clickable(remember { MutableInteractionSource() }, null, enabled, role = Role.Tab) { onSelect(i) }
                     .semantics { this.selected = i == selected },
                 Alignment.Center,

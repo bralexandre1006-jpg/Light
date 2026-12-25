@@ -62,6 +62,7 @@ fun LightTheme(content: @Composable () -> Unit) {
             bodyLarge = style(16, 23),
             bodyMedium = style(14, 20),
             bodySmall = style(13, 17),
+            labelSmall = style(12, 14, FontWeight.Bold),
             labelLarge = style(16, 20, FontWeight.SemiBold),
         ),
     ) {
