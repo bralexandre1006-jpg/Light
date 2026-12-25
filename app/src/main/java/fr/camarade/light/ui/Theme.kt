@@ -12,13 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -99,6 +99,13 @@ private fun tint(colour: Boolean, hue: Float, saturation: Float, warmth: Float):
 fun LampState.tint() = tint(colour, hue, saturation, warmth)
 fun Look.tint() = tint(colour, hue, saturation, warmth)
 
+/** Teinte mate : les couleurs pâles gagnent en densité, sans éclat ni gris. */
+fun matte(tint: Color): Color {
+    val rich = Color(tint.red * tint.red, tint.green * tint.green, tint.blue * tint.blue)
+    val pale = tint.luminance()
+    return lerp(lerp(tint, rich, 0.75f * pale), Color.Black, 0.06f * pale)
+}
+
 /** Halo qui s'éteint en douceur, sans bord visible. */
 fun DrawScope.drawGlow(tint: Color, strength: Float, at: Offset, radius: Float) {
     if (strength <= 0f || radius <= 0f) return
@@ -123,9 +130,8 @@ fun Modifier.glass(shape: Shape, tint: Color = Color.White): Modifier = this
         shape,
     )
 
-/** Bouton allumé, dans la couleur de l'ampoule. */
+/** Bouton actif, mat, dans la couleur de l'ampoule. */
 fun Modifier.glowing(tint: Color, shape: Shape): Modifier = this
-    .drawBehind { drawGlow(tint, 0.55f, center, size.maxDimension * 1.05f) }
     .clip(shape)
-    .background(Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.28f), lerp(tint, Color.Black, 0.10f))))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent)), shape)
+    .background(Brush.verticalGradient(listOf(lerp(matte(tint), Color.White, 0.08f), lerp(matte(tint), Color.Black, 0.16f))))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)), shape)

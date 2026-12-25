@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import kotlin.random.Random
 
 /** Hauteur totale de l'ampoule, culot compris, et position du verre, en unités du dessin. */
@@ -67,14 +66,11 @@ private fun DrawScope.drawGlass(tint: Color, power: Float) {
         ),
     )
     if (power > 0f) {
-        // Les teintes pâles sont densifiées plutôt que grisées : le verre reste coloré, sans aplat blanc.
-        val rich = Color(tint.red * tint.red, tint.green * tint.green, tint.blue * tint.blue)
-        val pale = tint.luminance()
-        val body = lerp(lerp(tint, rich, 0.75f * pale), Color.Black, 0.06f * pale + 0.18f * (1f - power.coerceAtMost(1f)))
+        val body = lerp(matte(tint), Color.Black, 0.18f * (1f - power.coerceAtMost(1f)))
         drawPath(
             glassShape,
             Brush.radialGradient(
-                0f to lerp(body, Color.White, 0.14f), 0.45f to body, 1f to lerp(lerp(body, rich, 0.4f), Color.Black, 0.42f),
+                0f to lerp(body, Color.White, 0.14f), 0.45f to body, 1f to lerp(matte(body), Color.Black, 0.42f),
                 center = Offset(-13f, 36f), radius = 66f,
             ),
             alpha = (power * 3f).coerceAtMost(1f),

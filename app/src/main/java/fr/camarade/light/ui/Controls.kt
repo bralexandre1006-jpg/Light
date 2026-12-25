@@ -172,13 +172,13 @@ private val shadow = Paint().apply {
 private fun DrawScope.drawHandle(at: Offset, radius: Float, tint: Color, ring: Color = Color.White) {
     drawIntoCanvas { it.drawCircle(at + Offset(0f, radius * 0.18f), radius, shadow) }
     drawCircle(ring, radius, at)
-    drawCircle(tint, radius - 3.dp.toPx(), at)
+    drawCircle(matte(tint), radius - 3.dp.toPx(), at)
 }
 
 // Moyenne glissante : sans elle, chaque couleur de la palette laisse une arête visible sur le disque.
 private val WHEEL = List(73) { i ->
     val around = (-4..4).map { shown((i * 5f + it * 6f + 360f) % 360f) }
-    Color(around.map { it.red }.average().toFloat(), around.map { it.green }.average().toFloat(), around.map { it.blue }.average().toFloat())
+    matte(Color(around.map { it.red }.average().toFloat(), around.map { it.green }.average().toFloat(), around.map { it.blue }.average().toFloat()))
 }
 
 /** Disque des couleurs : la teinte tourne, le centre est pâle. */
@@ -203,8 +203,8 @@ fun ColourDisc(marks: List<DiscMark>, enabled: Boolean, onPick: (hue: Float, sat
         drawDisc(Brush.sweepGradient(WHEEL))
         drawCircle(
             Brush.radialGradient(
-                0f to Color(0xFFFFFAF5), 0.12f to Color(0xFFFFFAF5).copy(alpha = 0.90f), 0.32f to Color(0xFFFFFAF5).copy(alpha = 0.50f),
-                0.58f to Color(0xFFFFFAF5).copy(alpha = 0.16f), 0.85f to Color.Transparent,
+                0f to PALE, 0.10f to PALE.copy(alpha = 0.86f), 0.30f to PALE.copy(alpha = 0.46f),
+                0.55f to PALE.copy(alpha = 0.15f), 0.82f to PALE.copy(alpha = 0f),
                 radius = r,
             ),
             r,
@@ -236,39 +236,34 @@ fun WhiteDisc(warmth: Float, enabled: Boolean, onWarmth: (Float) -> Unit, modifi
             }
             .alpha(if (enabled) 1f else 0.25f),
     ) {
-        drawDisc(Brush.horizontalGradient(listOf(Color(0xFFFF9A45), Color(0xFFFFD9AE), Color(0xFFFFFAF4), Color(0xFFB9D2FF))))
+        drawDisc(Brush.horizontalGradient(List(9) { matte(white(it / 8f)) }))
         drawRim()
         drawHandle(Offset(size.width * ((1 - REACH) / 2 + warmth * REACH), center.y), 20.dp.toPx(), tint)
     }
 }
 
 private const val REACH = 0.80f
+private val PALE = Color(0xFFEDE3D8)
 
-private fun DrawScope.drawDisc(brush: Brush) {
-    val r = size.minDimension / 2
-    drawIntoCanvas { canvas ->
-        val halo = Paint().apply { asFrameworkPaint().maskFilter = BlurMaskFilter(r * 0.20f, BlurMaskFilter.Blur.NORMAL) }
-        brush.applyTo(size, halo, 0.42f)
-        canvas.drawCircle(center, r * 0.98f, halo)
-    }
-    drawCircle(brush, r)
-}
+private fun DrawScope.drawDisc(brush: Brush) = drawCircle(brush, size.minDimension / 2)
 
+/** Même modelé mat que les ampoules : lumière douce en haut à gauche, ombre en bas à droite. */
 private fun DrawScope.drawRim() {
     val r = size.minDimension / 2
-    drawCircle(Brush.radialGradient(0.80f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.26f), radius = r), r)
     drawCircle(
-        Brush.verticalGradient(
-            listOf(Color.White.copy(alpha = 0.26f), Color.Transparent), center.y - r, center.y - r * 0.25f,
+        Brush.radialGradient(
+            0f to Color.White.copy(alpha = 0.05f), 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.16f),
+            center = center - Offset(r * 0.30f, r * 0.34f), radius = r * 1.55f,
         ),
         r,
     )
+    drawCircle(Color.White.copy(alpha = 0.16f), r - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
 }
 
 /** Une nuance : le nom sert aux lecteurs d'écran, [picked] l'élargit. */
 class Shade(val name: String, val tint: Color, val picked: Boolean, val onPick: () -> Unit)
 
-/** Nuancier : des gélules lumineuses, celle qui est choisie s'étire et rayonne. */
+/** Nuancier : des gélules mates, celle qui est choisie s'étire. */
 @Composable
 fun Shades(shades: List<Shade>, enabled: Boolean, modifier: Modifier = Modifier) {
     Row(modifier.alpha(if (enabled) 1f else 0.25f), Arrangement.spacedBy(7.dp)) {
@@ -281,29 +276,22 @@ fun Shades(shades: List<Shade>, enabled: Boolean, modifier: Modifier = Modifier)
                     .springy(shade.name, shade.onPick, enabled).semantics { selected = shade.picked },
             ) {
                 val glow = lift.coerceIn(0f, 1f)
+                val body = matte(shade.tint)
                 val corner = CornerRadius(minOf(size.width, size.height) / 2)
-                drawIntoCanvas {
-                    pillGlow.color = shade.tint.copy(alpha = 0.20f + 0.65f * glow)
-                    it.drawRoundRect(0f, 2.dp.toPx(), size.width, size.height, corner.x, corner.y, pillGlow)
-                }
                 drawRoundRect(
-                    Brush.verticalGradient(
-                        0f to lerp(shade.tint, Color.White, 0.30f + 0.18f * glow), 0.5f to shade.tint,
-                        1f to lerp(shade.tint, Color.Black, 0.24f - 0.16f * glow),
-                    ),
+                    Brush.verticalGradient(listOf(lerp(body, Color.White, 0.07f), body, lerp(body, Color.Black, 0.20f))),
                     cornerRadius = corner,
                 )
+                val edge = 1.dp.toPx()
                 drawRoundRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.04f))),
-                    cornerRadius = corner, style = Stroke(1.dp.toPx()),
+                    Color.White.copy(alpha = 0.16f + 0.64f * glow), Offset(edge / 2, edge / 2), Size(size.width - edge, size.height - edge),
+                    corner, Stroke(edge * (1f + glow)),
                 )
                 if (glow > 0f) drawCircle(inkOn(shade.tint).copy(alpha = glow * 0.9f), 3.5.dp.toPx())
             }
         }
     }
 }
-
-private val pillGlow = Paint().apply { asFrameworkPaint().maskFilter = BlurMaskFilter(20f, BlurMaskFilter.Blur.NORMAL) }
 
 /** Petit bouton qui montre l'autre disque : les blancs, ou les couleurs. */
 @Composable
@@ -314,10 +302,10 @@ fun ModeButton(toWhite: Boolean, enabled: Boolean, onClick: () -> Unit, modifier
     ) {
         val r = 18.dp.toPx()
         drawIntoCanvas { it.drawCircle(center + Offset(0f, r * 0.15f), r, shadow) }
-        if (toWhite) drawCircle(Brush.linearGradient(listOf(WarmWhite, Color(0xFFFFF6EA), CoolWhite), center - Offset(r, r), center + Offset(r, r)), r)
+        if (toWhite) drawCircle(Brush.linearGradient(listOf(matte(WarmWhite), PALE, matte(CoolWhite)), center - Offset(r, r), center + Offset(r, r)), r)
         else {
             drawCircle(Brush.sweepGradient(WHEEL), r)
-            drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), radius = r * 0.8f), r * 0.8f)
+            drawCircle(Brush.radialGradient(listOf(PALE, PALE.copy(alpha = 0f)), radius = r * 0.8f), r * 0.8f)
         }
         drawCircle(Color.White, r, style = Stroke(2.dp.toPx()))
     }
@@ -333,7 +321,6 @@ fun LevelBar(level: Float, tint: Color, on: Boolean, enabled: Boolean, onLevel: 
     Box(
         modifier
             .graphicsLayer { scaleX = swell; scaleY = swell }
-            .drawBehind { if (on && enabled) drawGlow(tint, 0.30f * level, Offset(center.x, size.height * (1f - level / 2)), size.height * 0.62f) }
             .glass(shape)
             .semantics {
                 contentDescription = "Luminosité"
@@ -346,11 +333,11 @@ fun LevelBar(level: Float, tint: Color, on: Boolean, enabled: Boolean, onLevel: 
             }
             .alpha(if (enabled) 1f else 0.3f),
     ) {
-        val shade = if (on) tint else Color(0xFF55565E)
+        val shade = if (on) matte(tint) else Color(0xFF55565E)
         Canvas(Modifier.fillMaxSize()) {
             val top = size.height * (1f - (0.05f + 0.95f * level))
             drawRect(
-                Brush.verticalGradient(0f to lerp(shade, Color.White, 0.48f), 0.45f to shade, 1f to lerp(shade, Color.Black, 0.30f), startY = top, endY = size.height),
+                Brush.verticalGradient(0f to lerp(shade, Color.White, 0.10f), 0.40f to shade, 1f to lerp(shade, Color.Black, 0.30f), startY = top, endY = size.height),
                 Offset(0f, top), Size(size.width, size.height - top),
             )
             val grip = Size(size.width * 0.34f, 4.dp.toPx())
