@@ -1,0 +1,16 @@
+# Light : fiche projet
+
+- App Android qui pilote des ampoules RGB Wi-Fi Tuya (ExtraStar GU10) en réseau local.
+- Stack : Kotlin + Jetpack Compose, un seul module `app`, sans bibliothèque réseau.
+- applicationId : `fr.camarade.light` ; version de test installable à côté : `fr.camarade.light.test` (buildType `preview`).
+- Version : `versionCode` +1 à chaque APK distribué, `versionName` en semver.
+- Signature : `preview` = clé debug de la machine. Distribution : à définir (variables `LIGHT_KEYSTORE`, `LIGHT_KEYSTORE_PASSWORD`, `LIGHT_KEY_ALIAS`, `LIGHT_KEY_PASSWORD`).
+- Workflow GitHub Actions : à définir.
+- Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP). Sauvegarde Android désactivée.
+- Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
+
+## Vérifier
+
+- APK de test : `./gradlew :app:assemblePreview`
+- Tests et captures (`app/build/screens`) : `./gradlew :app:testDebugUnitTest`
+- Test du protocole : lancer `tools/fake_bulb.py` pour chaque version, puis les tests avec `LIGHT_FAKE_BULBS="3.3=17033,3.4=17034,3.5=17035"` (sans cette variable, ces tests sont ignorés).

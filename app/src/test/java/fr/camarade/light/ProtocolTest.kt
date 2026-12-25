@@ -1,0 +1,117 @@
+package fr.camarade.light
+
+import fr.camarade.light.tuya.BadKeyException
+import fr.camarade.light.tuya.Cloud
+import fr.camarade.light.tuya.Credentials
+import fr.camarade.light.tuya.Discovery
+import fr.camarade.light.tuya.Endpoint
+import fr.camarade.light.tuya.LampLink
+import fr.camarade.light.tuya.Link
+import fr.camarade.light.tuya.Region
+import fr.camarade.light.tuya.Session
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = android.app.Application::class)
+class ProtocolTest {
+    // LIGHT_FAKE_BULBS="3.3=17033,3.4=17034,3.5=17035", servies par tools/fake_bulb.py
+    private val bulbs = System.getenv("LIGHT_FAKE_BULBS").orEmpty().split(",").filter { "=" in it }
+        .map { it.split("=").let { (v, p) -> Endpoint("127.0.0.1", v, p.toInt()) } }
+    private val key = "0123456789abcdef"
+
+    @Test
+    fun `pilote une ampoule de chaque version`() = runBlocking {
+        assumeTrue(bulbs.isNotEmpty())
+        for (bulb in bulbs) {
+            val links = CopyOnWriteArrayList<Link>()
+            val received = CopyOnWriteArrayList<JSONObject>()
+            val link = LampLink("bulb", key, MutableStateFlow(bulb), ::Socket, links::add, received::add)
+            val job = launch(Dispatchers.IO) { link.run() }
+            withTimeout(5_000) { while (received.isEmpty()) delay(20) }
+            assertEquals(bulb.version, 505, received[0].getInt("22"))
+            repeat(30) { link.set(mapOf("21" to "colour", "24" to "%04x03e803e8".format(it))); delay(10) }
+            withTimeout(6_000) { while (received.last().optString("24") != "001d03e803e8") delay(20) }
+            assertEquals(setOf(Link.Connected), links.toSet())
+            withTimeout(3_000) { job.cancel(); job.join() }
+        }
+    }
+
+    @Test
+    fun `signale une mauvaise cle`() {
+        assumeTrue(bulbs.isNotEmpty())
+        for (bulb in bulbs.filter { it.version != "3.3" }) {
+            Session(Socket(), "bulb", "ffffffffffffffff", bulb.version).use {
+                val error = assertThrows(java.io.IOException::class.java) { it.open(bulb.ip, bulb.port) }
+                println("${bulb.version} mauvaise clé -> $error")
+            }
+        }
+        Session(Socket(), "bulb", "courte", "3.3").use {
+            assertThrows(BadKeyException::class.java) { it.open("127.0.0.1") }
+        }
+    }
+
+    @Test
+    fun `lit les annonces UDP`() {
+        val fixtures = javaClass.getResource("/udp.txt")!!.readText().trim().lines()
+        assertEquals(2, fixtures.size)
+        fixtures.forEach { line ->
+            val (version, hex) = line.split(" ")
+            val packet = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            assertEquals("abc" to Endpoint("192.168.1.42", version), Discovery.parse(packet))
+        }
+        assertEquals(null, Discovery.parse(ByteArray(40)))
+    }
+
+    @Test
+    fun `signe comme tinytuya`() {
+        val c = Credentials("id123", "secret456", Region.CentralEurope)
+        assertEquals(
+            javaClass.getResource("/sign.txt")!!.readText().trim(),
+            Cloud.sign(c, "1700000000000", "tok", "/v1.0/iot-01/associated-users/devices?size=50"),
+        )
+    }
+
+    @Test
+    fun `traduit les etats dans les deux numerotations`() {
+        val full = JSONObject("""{"20":true,"21":"colour","22":505,"23":500,"24":"00f003e801f4"}""")
+        assertEquals(Schema.Modern, Schema.detect(full))
+        val blue = Schema.Modern.decode(LampState(), full, true)
+        assertEquals(LampState(true, true, 240f, 1f, 0.5f, 0.5f, true), blue)
+        assertEquals(mapOf("20" to false), Schema.Modern.changes(blue, blue.copy(on = false)))
+        assertEquals(mapOf("24" to "000003e801f4"), Schema.Modern.changes(blue, blue.copy(hue = 0f)))
+        assertEquals(mapOf("21" to "white", "22" to 505, "23" to 500), Schema.Modern.changes(blue, blue.copy(colour = false)))
+
+        val old = JSONObject("""{"1":true,"2":"colour","3":255,"5":"0000ff00f0ffff"}""")
+        val state = Schema.Legacy.decode(LampState(), old, true)
+        assertEquals(240f, state.hue)
+        assertTrue(!state.hasWarmth)
+        assertEquals("ff00000000ffff", Schema.Legacy.changes(state, state.copy(hue = 0f))["5"])
+        assertEquals(0x0000ff, hsvToRgb(240f, 1f, 1f))
+        assertEquals(0xffff00, hsvToRgb(60f, 1f, 1f))
+    }
+
+    @Test
+    fun `conserve les donnees enregistrees`() {
+        val saved = Saved(
+            Credentials("a", "b", Region.WesternEurope),
+            listOf(SavedLamp("1", "Salon", "k<&'\"", Endpoint("10.0.0.2", "3.5")), SavedLamp("2", "Bureau", "k")),
+        )
+        assertEquals(saved, Store.decode(JSONObject(Store.encode(saved).toString())))
+    }
+}
