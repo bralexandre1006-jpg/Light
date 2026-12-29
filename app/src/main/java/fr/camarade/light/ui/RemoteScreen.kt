@@ -259,6 +259,9 @@ private fun LampSheet(lamp: Lamp, number: Int, actions: RemoteActions, onClose: 
             Button({ actions.identify(lamp.id) }, Modifier.fillMaxWidth().height(54.dp), enabled = lamp.ready, colors = quiet()) {
                 Text("Faire clignoter", style = MaterialTheme.typography.labelLarge)
             }
+            lamp.trouble?.let {
+                Text("Dernière coupure : $it", color = Muted, style = MaterialTheme.typography.bodyMedium)
+            }
             Save(name) { actions.rename(lamp.id, name.trim()); onClose() }
         }
     }

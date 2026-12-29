@@ -20,15 +20,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class Lamp(
     val id: String,
@@ -36,6 +42,8 @@ data class Lamp(
     val link: Link = Link.Searching,
     val state: LampState = LampState(),
     val schema: Schema? = null,
+    /** Dernière coupure, gardée après le retour de l'ampoule pour pouvoir la comprendre. */
+    val trouble: String? = null,
 ) {
     val ready get() = link == Link.Connected && schema != null
 }
@@ -68,22 +76,23 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private var saved = Saved()
     private val saving = Mutex()
     private val endpoints = HashMap<String, MutableStateFlow<Endpoint?>>()
-    private val links = HashMap<String, LampLink>()
+    private val links = ConcurrentHashMap<String, LampLink>()
     private var session: Job? = null
     private var blinking: Job? = null
     private var visible = false
 
-    @Volatile
-    private var network: Network? = null
+    private val wifiNetwork = MutableStateFlow<Network?>(null)
+    private val network get() = wifiNetwork.value
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            this@LightViewModel.network = network
+            wifiNetwork.value = network
+            links.values.toList().forEach { it.nudge() }
             _ui.update { it.copy(onWifi = true) }
         }
 
         override fun onLost(network: Network) {
-            if (this@LightViewModel.network == network) this@LightViewModel.network = null
+            wifiNetwork.compareAndSet(network, null)
             _ui.update { it.copy(onWifi = this@LightViewModel.network != null) }
         }
     }
@@ -126,11 +135,16 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun connect() {
-        session?.cancel()
+        val previous = session
+        previous?.cancel()
         links.clear()
         if (saved.lamps.isEmpty()) return
         _ui.update { ui -> ui.copy(lamps = ui.lamps.map { it.copy(link = Link.Searching) }) }
         session = viewModelScope.launch {
+            // Certaines ampoules n'acceptent qu'une connexion : l'ancienne doit être fermée avant d'ouvrir la suivante.
+            previous?.join()
+            // Sans le Wi-Fi, la première tentative partirait par la 4G/5G et échouerait.
+            withTimeoutOrNull(2_000) { wifiNetwork.filterNotNull().first() }
             saved.lamps.forEach { lamp ->
                 val endpoint = endpoints.getOrPut(lamp.id) { MutableStateFlow(lamp.endpoint) }
                 val link = LampLink(
@@ -139,6 +153,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
                     endpoint = endpoint,
                     newSocket = { Socket().also { s -> network?.let { runCatching { it.bindSocket(s) } } } },
                     onLink = { status -> edit(lamp.id) { if (it.link == status) it else it.copy(link = status) } },
+                    onTrouble = { reason -> edit(lamp.id) { it.copy(trouble = "$reason à ${LocalTime.now().format(CLOCK)}") } },
                     onDps = { dps ->
                         edit(lamp.id) {
                             val schema = it.schema ?: Schema.detect(dps) ?: return@edit it
@@ -171,6 +186,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun remember(id: String, endpoint: Endpoint) {
         val lamp = saved.lamps.find { it.id == id } ?: return
         endpoints[id]?.value = endpoint
+        links[id]?.nudge()
         if (lamp.endpoint != endpoint) editSaved(id) { it.copy(endpoint = endpoint) }
     }
 
@@ -286,4 +302,8 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() = connectivity.unregisterNetworkCallback(networkCallback)
+
+    private companion object {
+        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    }
 }

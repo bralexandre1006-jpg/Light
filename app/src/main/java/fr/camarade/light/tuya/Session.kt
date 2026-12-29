@@ -54,9 +54,10 @@ class Session(
         else Crypto.gcm(Cipher.ENCRYPT_MODE, realKey, local.copyOf(12), mixed).copyOf(16)
     }
 
-    fun query() = when {
+    /** [otherForm] essaie l'autre formulation 3.3 : certains firmwares ignorent la première sans rien dire. */
+    fun query(otherForm: Boolean = false) = when {
         isNew -> send(Cmd.QUERY_NEW, "{}".toByteArray())
-        legacyQuery -> send(
+        legacyQuery != otherForm -> send(
             Cmd.CONTROL_NEW,
             identity().put("dps", JSONObject().apply { QUERY_DPS.forEach { put(it, JSONObject.NULL) } }).bytes(),
         )

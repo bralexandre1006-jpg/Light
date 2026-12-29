@@ -33,6 +33,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
@@ -72,7 +73,7 @@ class ProtocolTest {
                         val input = DataInputStream(socket.getInputStream())
                         while (true) {
                             val cmd = Frames.read(input, null).cmd
-                            if (cmd != Cmd.QUERY || asks.incrementAndGet() < from) continue
+                            if ((cmd != Cmd.QUERY && cmd != Cmd.CONTROL_NEW) || asks.incrementAndGet() < from) continue
                             val state = Crypto.ecbEncrypt(key.toByteArray(), """{"dps":{"20":true,"22":505}}""".toByteArray())
                             socket.getOutputStream().write(Frames.pack55aa(1, cmd, state, null))
                         }
@@ -94,6 +95,73 @@ class ProtocolTest {
                 delay(500)
                 assertEquals(from, asks.get())
                 assertEquals(expected, connections.get())
+                job.cancel()
+            }
+        }
+    }
+
+    /** Ampoule 3.3 dont [drop] décide, connexion par connexion, si elle raccroche aussitôt. */
+    private fun flakyBulb(drop: (Int) -> Boolean, check: suspend (Endpoint, commands: List<String>, hangUp: () -> Unit) -> Unit) {
+        val commands = CopyOnWriteArrayList<String>()
+        val current = AtomicReference<Socket>()
+        ServerSocket(0).use { server ->
+            thread(isDaemon = true) {
+                var count = 0
+                while (true) runCatching {
+                    server.accept().use { socket ->
+                        if (drop(++count)) return@use
+                        current.set(socket)
+                        val input = DataInputStream(socket.getInputStream())
+                        while (true) {
+                            val frame = Frames.read(input, null)
+                            if (frame.cmd == Cmd.CONTROL) {
+                                val body = frame.payload.copyOfRange(15, frame.payload.size)
+                                commands += Crypto.ecbDecrypt(key.toByteArray(), body).toString(Charsets.UTF_8)
+                            } else {
+                                val state = Crypto.ecbEncrypt(key.toByteArray(), """{"dps":{"20":true,"22":505}}""".toByteArray())
+                                socket.getOutputStream().write(Frames.pack55aa(1, frame.cmd, state, null))
+                            }
+                        }
+                    }
+                }.onFailure { if (server.isClosed) return@thread }
+            }
+            runBlocking { check(Endpoint("127.0.0.1", "3.3", server.localPort), commands) { current.get().close() } }
+        }
+    }
+
+    @Test
+    fun `traverse une courte coupure sans la montrer`() = flakyBulb({ it in listOf(1, 2, 4, 5) }) { endpoint, commands, hangUp ->
+        val links = CopyOnWriteArrayList<Link>()
+        val troubles = CopyOnWriteArrayList<String>()
+        val received = CopyOnWriteArrayList<JSONObject>()
+        val link = LampLink("bulb", key, MutableStateFlow(endpoint), ::Socket, links::add, received::add, troubles::add)
+        coroutineScope {
+            val job = launch(Dispatchers.IO) { link.run() }
+            withTimeout(6_000) { while (received.isEmpty()) delay(20) }
+            assertEquals(2, troubles.size)
+            hangUp()
+            withTimeout(2_000) { while (troubles.size < 3) delay(5) }
+            link.set(mapOf("20" to false))
+            withTimeout(8_000) { while (commands.isEmpty()) delay(20) }
+            assertEquals(false, JSONObject(commands.single()).getJSONObject("dps").getBoolean("20"))
+            assertEquals(setOf(Link.Connected), links.toSet())
+            job.cancel()
+        }
+    }
+
+    @Test
+    fun `finit par signaler une ampoule absente puis la retrouve`() {
+        var absent = true
+        flakyBulb({ absent }) { endpoint, _, _ ->
+            val links = CopyOnWriteArrayList<Link>()
+            val link = LampLink("bulb", key, MutableStateFlow(endpoint), ::Socket, links::add, { true }, graceMs = 800)
+            coroutineScope {
+                val job = launch(Dispatchers.IO) { link.run() }
+                withTimeout(6_000) { while (links.isEmpty()) delay(20) }
+                assertEquals(Link.Unreachable, links.first())
+                absent = false
+                link.nudge()
+                withTimeout(1_500) { while (links.last() != Link.Connected) delay(20) }
                 job.cancel()
             }
         }
