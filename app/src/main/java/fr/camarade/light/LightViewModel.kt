@@ -79,6 +79,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private val links = ConcurrentHashMap<String, LampLink>()
     private var session: Job? = null
     private var blinking: Job? = null
+    private var leaving: Job? = null
     private var visible = false
 
     private val wifiNetwork = MutableStateFlow<Network?>(null)
@@ -111,17 +112,21 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onVisible() {
         visible = true
+        leaving?.cancel()
         viewModelScope.launch {
             delay(1_500)
             _ui.update { it.copy(onWifi = network != null) }
         }
-        if (!_ui.value.loading) connect()
+        if (!_ui.value.loading && session?.isActive != true) connect()
     }
 
     fun onHidden() {
         visible = false
-        session?.cancel()
-        session = null
+        // Le temps que le dernier réglage arrive ; un aller-retour rapide garde la même connexion.
+        leaving = viewModelScope.launch {
+            delay(1_000)
+            session?.cancel()
+        }
     }
 
     private fun showSaved() = _ui.update { ui ->

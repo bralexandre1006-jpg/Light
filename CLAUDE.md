@@ -8,7 +8,7 @@
 - Workflow GitHub Actions : à définir.
 - Données : SharedPreferences `light`, chiffrées par le Keystore Android (identifiants Tuya, clés locales, dernières IP, noms, ambiances). Sauvegarde Android désactivée.
 - Le cloud Tuya ne sert qu'à lire les clés locales ; tout le reste passe par TCP 6668, et par UDP 6666, 6667 et 7000 pour la découverte.
-- Connexion : une coupure de moins de 12 s reste invisible et les réglages faits entre-temps sont renvoyés (`LampLink`) ; la dernière coupure se lit par appui long sur l'ampoule.
+- Connexion : une coupure de moins de 12 s reste invisible et les réglages faits entre-temps sont renvoyés (`LampLink`) ; une ampoule n'accepte qu'une connexion, d'où le port local fixe qui chasse une ancienne connexion perdue ; la dernière coupure se lit par appui long sur l'ampoule.
 - Design : plein écran sans défilement, dessiné derrière la caméra et la barre des gestes ; ampoules suspendues en verre coloré mat, sans texte (`Opal.kt`, `Lamps.kt`), panneau avec disque, luminosité verticale, nuancier en gélules (`Shades`) et ambiances en petits paysages (`Scenery.kt`) ; aucun halo, toutes les teintes passent par `matte()` ; logo en néon au lancement (`drawBulb`), police Inter. Pas de bouton Letterboxd.
 - Couleurs affichées via `shown()` (palette adoucie) ; l'ampoule reçoit toujours la teinte et la saturation exactes.
 - Une ambiance contient un réglage par ampoule, dans l'ordre de leurs numéros.

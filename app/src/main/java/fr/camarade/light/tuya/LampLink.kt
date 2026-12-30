@@ -18,6 +18,7 @@ import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
+import java.net.InetSocketAddress
 import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketException
@@ -68,7 +69,7 @@ class LampLink(
             val target = endpoint.filterNotNull().first()
             seen.tryReceive()
             try {
-                session(target) { failures = 0; lostAt = 0L }
+                session(target, dial(failures)) { failures = 0; lostAt = 0L }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
                 onTrouble("${explain(e)} (${target.ip}, protocole ${target.version})")
@@ -86,8 +87,22 @@ class LampLink(
         }
     }
 
-    private suspend fun session(target: Endpoint, onReady: () -> Unit): Unit = withContext(Dispatchers.IO) {
-        val session = Session(newSocket(), id, localKey, target.version)
+    /**
+     * L'ampoule n'a qu'une place. Si notre connexion précédente s'est perdue sans adieu, elle la croit encore
+     * ouverte et refuse la suivante. Revenir par le même port lui fait oublier l'ancienne ; un essai sur deux
+     * part d'un port libre, au cas où le téléphone garderait le port habituel occupé.
+     */
+    private fun dial(failures: Int) = newSocket().also {
+        if (failures % 2 == 0) runCatching {
+            it.reuseAddress = true
+            it.bind(InetSocketAddress(homePort))
+        }
+    }
+
+    private val homePort = 20_000 + (id.hashCode() and 0x1FFF)
+
+    private suspend fun session(target: Endpoint, socket: Socket, onReady: () -> Unit): Unit = withContext(Dispatchers.IO) {
+        val session = Session(socket, id, localKey, target.version)
         coroutineScope {
             // Fermer le socket est le seul moyen d'interrompre une lecture bloquante.
             launch(Dispatchers.Unconfined) {
@@ -154,7 +169,7 @@ class LampLink(
     private fun explain(e: IOException) = when (e) {
         is BadKeyException -> "Clé refusée"
         is SocketTimeoutException -> "Pas de réponse"
-        is ConnectException -> "Connexion refusée"
+        is ConnectException -> if ("refused" in e.message.orEmpty()) "Connexion refusée" else "Connexion impossible"
         is NoRouteToHostException -> "Introuvable sur le Wi-Fi"
         is SilentException -> "Connectée mais muette"
         is EOFException, is SocketException -> "Connexion coupée"
@@ -165,7 +180,7 @@ class LampLink(
 
     private companion object {
         const val RETRY_MIN_MS = 250L
-        val RETRY_MS = longArrayOf(250, 750, 1_500, 3_000, 5_000)
+        val RETRY_MS = longArrayOf(250, 750, 1_500, 2_500)
         const val MAX_ASKS = 4
         const val COMMAND_GAP_MS = 120L
         const val SETTLE_NS = 1_500_000_000L

@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -146,6 +147,27 @@ class ProtocolTest {
             assertEquals(false, JSONObject(commands.single()).getJSONObject("dps").getBoolean("20"))
             assertEquals(setOf(Link.Connected), links.toSet())
             job.cancel()
+        }
+    }
+
+    @Test
+    fun `revient par le meme port pour liberer sa place`() {
+        val ports = CopyOnWriteArrayList<Int>()
+        val fresh = { object : Socket() {
+            override fun connect(to: SocketAddress, timeout: Int) { super.connect(to, timeout); ports += localPort }
+        } }
+        flakyBulb({ false }) { endpoint, _, _ ->
+            repeat(3) { round ->
+                val links = CopyOnWriteArrayList<Link>()
+                val link = LampLink("bulb", key, MutableStateFlow(endpoint), fresh, links::add, { true })
+                coroutineScope {
+                    val job = launch(Dispatchers.IO) { link.run() }
+                    withTimeout(3_000) { while (links.isEmpty()) delay(10) }
+                    assertEquals(round + 1, ports.size)
+                    job.cancel()
+                }
+            }
+            assertEquals(1, ports.toSet().size)
         }
     }
 

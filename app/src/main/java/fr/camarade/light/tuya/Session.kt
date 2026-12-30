@@ -31,6 +31,8 @@ class Session(
         if (version !in SUPPORTED) throw IOException("protocole $version non pris en charge")
         if (realKey.size != 16) throw BadKeyException()
         socket.tcpNoDelay = true
+        // Fermeture nette : le port reste réutilisable tout de suite et l'ampoule libère sa place.
+        socket.setSoLinger(true, 0)
         socket.connect(InetSocketAddress(ip, port), 4_000)
         socket.soTimeout = 5_000
         input = DataInputStream(socket.getInputStream().buffered())
