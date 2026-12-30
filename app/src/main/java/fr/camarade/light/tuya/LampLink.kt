@@ -1,5 +1,7 @@
 package fr.camarade.light.tuya
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
@@ -72,7 +74,7 @@ class LampLink(
                 session(target, dial(failures)) { failures = 0; lostAt = 0L }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
-                onTrouble("${explain(e)} (${target.ip}, protocole ${target.version})")
+                onTrouble("${explain(e)}, ${target.ip}, protocole ${target.version}")
                 val now = System.nanoTime()
                 if (lostAt == 0L) lostAt = now
                 if (e is BadKeyException) onLink(Link.BadKey)
@@ -166,14 +168,20 @@ class LampLink(
 
     private fun settled() = lastCommandAt == 0L || System.nanoTime() - lastCommandAt > SETTLE_NS
 
-    private fun explain(e: IOException) = when (e) {
-        is BadKeyException -> "Clé refusée"
-        is SocketTimeoutException -> "Pas de réponse"
-        is ConnectException -> if ("refused" in e.message.orEmpty()) "Connexion refusée" else "Connexion impossible"
-        is NoRouteToHostException -> "Introuvable sur le Wi-Fi"
-        is SilentException -> "Connectée mais muette"
-        is EOFException, is SocketException -> "Connexion coupée"
-        else -> e.message ?: "Erreur réseau"
+    private fun explain(e: IOException): String {
+        // Android range presque tous les échecs dans ConnectException : seul le code système dit lequel.
+        val code = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<ErrnoException>().firstOrNull()
+            ?.let { OsConstants.errnoName(it.errno) }
+        return when {
+            e is BadKeyException -> "Clé refusée"
+            e is SilentException -> "Connectée mais muette"
+            code == "EHOSTUNREACH" || e is NoRouteToHostException -> "Introuvable sur le Wi-Fi"
+            code == "ECONNREFUSED" || "refused" in e.message.orEmpty() -> "Connexion refusée"
+            e is SocketTimeoutException -> "Pas de réponse"
+            e is ConnectException -> "Connexion impossible"
+            e is EOFException || e is SocketException -> "Connexion coupée"
+            else -> e.message ?: "Erreur réseau"
+        } + if (code != null) " [$code]" else ""
     }
 
     private class SilentException : IOException()

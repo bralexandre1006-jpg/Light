@@ -7,6 +7,7 @@ import fr.camarade.light.tuya.Credentials
 import fr.camarade.light.tuya.Crypto
 import fr.camarade.light.tuya.Discovery
 import fr.camarade.light.tuya.Endpoint
+import fr.camarade.light.tuya.Finder
 import fr.camarade.light.tuya.Frames
 import fr.camarade.light.tuya.LampLink
 import fr.camarade.light.tuya.Link
@@ -29,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.DataInputStream
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
@@ -102,10 +104,10 @@ class ProtocolTest {
     }
 
     /** Ampoule 3.3 dont [drop] décide, connexion par connexion, si elle raccroche aussitôt. */
-    private fun flakyBulb(drop: (Int) -> Boolean, check: suspend (Endpoint, commands: List<String>, hangUp: () -> Unit) -> Unit) {
+    private fun flakyBulb(drop: (Int) -> Boolean, host: String = "127.0.0.1", check: suspend (Endpoint, commands: List<String>, hangUp: () -> Unit) -> Unit) {
         val commands = CopyOnWriteArrayList<String>()
         val current = AtomicReference<Socket>()
-        ServerSocket(0).use { server ->
+        ServerSocket(0, 50, InetAddress.getByName(host)).use { server ->
             thread(isDaemon = true) {
                 var count = 0
                 while (true) runCatching {
@@ -126,7 +128,7 @@ class ProtocolTest {
                     }
                 }.onFailure { if (server.isClosed) return@thread }
             }
-            runBlocking { check(Endpoint("127.0.0.1", "3.3", server.localPort), commands) { current.get().close() } }
+            runBlocking { check(Endpoint(host, "3.3", server.localPort), commands) { current.get().close() } }
         }
     }
 
@@ -169,6 +171,14 @@ class ProtocolTest {
             }
             assertEquals(1, ports.toSet().size)
         }
+    }
+
+    @Test
+    fun `retrouve une ampoule qui a change d adresse`() = flakyBulb({ false }, "127.0.0.77") { endpoint, _, _ ->
+        val finder = Finder(::Socket, endpoint.port)
+        val hosts = (1..254).map { "127.0.0.$it" }
+        assertEquals(endpoint, finder.find("bulb", key, listOf("3.3"), hosts))
+        assertEquals(null, finder.find("bulb", "fedcba9876543210", listOf("3.3"), hosts))
     }
 
     @Test

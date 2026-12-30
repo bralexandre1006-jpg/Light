@@ -27,17 +27,17 @@ class Session(
     private val isNew get() = version == "3.4" || version == "3.5"
     private val versionHeader = version.toByteArray() + ByteArray(12)
 
-    fun open(ip: String, port: Int = 6668) {
+    fun open(ip: String, port: Int = 6668, connectMs: Int = 4_000, readMs: Int = 25_000) {
         if (version !in SUPPORTED) throw IOException("protocole $version non pris en charge")
         if (realKey.size != 16) throw BadKeyException()
         socket.tcpNoDelay = true
         // Fermeture nette : le port reste réutilisable tout de suite et l'ampoule libère sa place.
         socket.setSoLinger(true, 0)
-        socket.connect(InetSocketAddress(ip, port), 4_000)
+        socket.connect(InetSocketAddress(ip, port), connectMs)
         socket.soTimeout = 5_000
         input = DataInputStream(socket.getInputStream().buffered())
         if (isNew) negotiate()
-        socket.soTimeout = 25_000
+        socket.soTimeout = readMs
     }
 
     private fun negotiate() {

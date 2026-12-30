@@ -13,6 +13,7 @@ import fr.camarade.light.tuya.CloudException
 import fr.camarade.light.tuya.Credentials
 import fr.camarade.light.tuya.Discovery
 import fr.camarade.light.tuya.Endpoint
+import fr.camarade.light.tuya.Finder
 import fr.camarade.light.tuya.LampLink
 import fr.camarade.light.tuya.Link
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
     private var saved = Saved()
     private val saving = Mutex()
     private val endpoints = HashMap<String, MutableStateFlow<Endpoint?>>()
+    private val heardAt = ConcurrentHashMap<String, Long>()
     private val links = ConcurrentHashMap<String, LampLink>()
     private var session: Job? = null
     private var blinking: Job? = null
@@ -158,7 +160,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
                     endpoint = endpoint,
                     newSocket = { Socket().also { s -> network?.let { runCatching { it.bindSocket(s) } } } },
                     onLink = { status -> edit(lamp.id) { if (it.link == status) it else it.copy(link = status) } },
-                    onTrouble = { reason -> edit(lamp.id) { it.copy(trouble = "$reason à ${LocalTime.now().format(CLOCK)}") } },
+                    onTrouble = { reason -> edit(lamp.id) { it.copy(trouble = "$reason, à ${LocalTime.now().format(CLOCK)}. ${heard(lamp.id)}") } },
                     onDps = { dps ->
                         edit(lamp.id) {
                             val schema = it.schema ?: Schema.detect(dps) ?: return@edit it
@@ -171,6 +173,7 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
                 launch { link.run() }
             }
             launch { discover() }
+            launch { searchLost() }
         }
     }
 
@@ -190,9 +193,33 @@ class LightViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun remember(id: String, endpoint: Endpoint) {
         val lamp = saved.lamps.find { it.id == id } ?: return
+        heardAt[id] = System.nanoTime()
         endpoints[id]?.value = endpoint
         links[id]?.nudge()
         if (lamp.endpoint != endpoint) editSaved(id) { it.copy(endpoint = endpoint) }
+    }
+
+    private fun heard(id: String) = heardAt[id]
+        ?.let { "Dernier signe de vie il y a ${(System.nanoTime() - it) / 1_000_000_000} s." } ?: "Aucun signe de vie reçu."
+
+    /** Une ampoule muette a peut-être changé d'adresse : on la cherche sur tout le réseau. */
+    private suspend fun searchLost() {
+        val finder = Finder({ Socket().also { s -> network?.let { runCatching { it.bindSocket(s) } } } })
+        delay(5_000)
+        while (true) {
+            val lamps = _ui.value.lamps
+            val busy = lamps.filter { it.link == Link.Connected && it.trouble == null }.mapNotNull { endpoints[it.id]?.value?.ip }
+            val lost = lamps.filter { it.link == Link.Searching || it.link == Link.Unreachable }
+            for (lamp in lost) {
+                val known = saved.lamps.find { it.id == lamp.id } ?: continue
+                val mine = localAddress()?.ip ?: break
+                val prefix = mine.substringBeforeLast('.')
+                val hosts = (1..254).map { "$prefix.$it" } - mine - busy.toSet()
+                val versions = known.endpoint?.let { listOf(it.version) } ?: listOf("3.3", "3.5", "3.4")
+                finder.find(known.id, known.localKey, versions, hosts)?.let { remember(known.id, it) }
+            }
+            delay(if (lost.isEmpty()) 5_000 else 20_000)
+        }
     }
 
     private suspend fun persist(next: Saved) {
